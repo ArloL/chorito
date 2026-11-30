@@ -603,6 +603,51 @@ public class GitHubActionChoreTest {
 	}
 
 	/**
+	 * Without its defaults, a run step with no shell of its own runs bash
+	 * without pipefail, and a piped command's failure passes.
+	 */
+	@Test
+	void checkActionsWorkflowKeepsTheTopLevelKeysTheTemplateLacks()
+			throws Exception {
+		Path workflow = extension.root()
+				.resolve(".github/workflows/check-actions.yaml");
+		FilesSilent.writeString(workflow, """
+				on:
+				  pull_request:
+				permissions: {}
+				concurrency: check-actions
+
+				# a step's pipeline is red when any command in it is
+				defaults:
+				  run:
+				    shell: bash -e -o pipefail {0}
+
+				jobs:
+				  actionlint:
+				    runs-on: ubuntu-slim
+				""");
+		ChoreContext context = extension.choreContext()
+				.toBuilder()
+				.remotes(List.of("https://github.com/example/example"))
+				.randomGenerator(new FakeRandomGenerator())
+				.build();
+
+		new GitHubActionChore().doit(context);
+
+		assertThat(workflow).content().contains("""
+				permissions: {}
+				concurrency: check-actions
+
+				# a step's pipeline is red when any command in it is
+				defaults:
+				  run:
+				    shell: bash -e -o pipefail {0}
+
+				jobs:
+				""");
+	}
+
+	/**
 	 * A repository that already uploads zizmor's findings to code scanning has
 	 * code scanning, so it keeps doing so -- chorito's own among them.
 	 */
