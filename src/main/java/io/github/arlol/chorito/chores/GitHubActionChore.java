@@ -551,9 +551,11 @@ public class GitHubActionChore implements Chore {
 	 * <p>
 	 * The triggers are kept whole: a repository that limits the workflow to
 	 * changes under {@code .github} with {@code paths} filters, or comments on
-	 * why, would otherwise lose both on every run. A repository that already
-	 * uploads zizmor's findings as SARIF has code scanning and keeps doing so,
-	 * and one that has the debug job keeps it.
+	 * why, would otherwise lose both on every run. So are the top-level keys
+	 * the template does not have, such as {@code defaults} giving every run
+	 * step pipefail. A repository that already uploads zizmor's findings as
+	 * SARIF has code scanning and keeps doing so, and one that has the debug
+	 * job keeps it.
 	 */
 	private static void keepWhatTheRepositoryDecided(
 			GitHubActionsWorkflowFile existing,
@@ -563,6 +565,7 @@ public class GitHubActionChore implements Chore {
 		if (!template.copyTriggersFrom(existing)) {
 			template.setOnScheduleCron(randomDayOfMonth);
 		}
+		template.addTopLevelKeysFrom(existing);
 		if (existing.hasStepUsing(
 				WorkflowJobs.ZIZMOR,
 				Template.UPLOAD_SARIF_ACTION

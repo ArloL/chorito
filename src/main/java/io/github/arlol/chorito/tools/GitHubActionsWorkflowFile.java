@@ -288,6 +288,31 @@ public class GitHubActionsWorkflowFile {
 		return triggers.isPresent();
 	}
 
+	/**
+	 * Adds the top-level keys of {@code other} that this workflow lacks, each
+	 * after the key it follows there, so that what a repository added around
+	 * the template's keys survives the template.
+	 */
+	public void addTopLevelKeysFrom(GitHubActionsWorkflowFile other) {
+		var map = nodeAsMap(root);
+		var otherMap = nodeAsMap(other.root);
+		if (map.isEmpty() || otherMap.isEmpty()) {
+			return;
+		}
+		List<NodeTuple> tuples = new ArrayList<>(map.orElseThrow().getValue());
+		int position = 0;
+		for (NodeTuple tuple : otherMap.orElseThrow().getValue()) {
+			int index = indexOfKey(tuples, keyName(tuple));
+			if (index < 0) {
+				tuples.add(position, tuple);
+				position++;
+			} else {
+				position = index + 1;
+			}
+		}
+		map.orElseThrow().setValue(tuples);
+	}
+
 	public Optional<SequenceNode> getOnSchedule() {
 		return getKeyAsSequence(getOn(), "schedule");
 	}
