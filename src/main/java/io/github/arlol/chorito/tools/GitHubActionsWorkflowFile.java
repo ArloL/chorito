@@ -291,9 +291,13 @@ public class GitHubActionsWorkflowFile {
 	/**
 	 * Adds the top-level keys of {@code other} that this workflow lacks, each
 	 * after the key it follows there, so that what a repository added around
-	 * the template's keys survives the template.
+	 * the template's keys survives the template. The {@code ownedKeys} are left
+	 * to the caller.
 	 */
-	public void addTopLevelKeysFrom(GitHubActionsWorkflowFile other) {
+	public void addTopLevelKeysFrom(
+			GitHubActionsWorkflowFile other,
+			String... ownedKeys
+	) {
 		var map = nodeAsMap(root);
 		var otherMap = nodeAsMap(other.root);
 		if (map.isEmpty() || otherMap.isEmpty()) {
@@ -302,7 +306,11 @@ public class GitHubActionsWorkflowFile {
 		List<NodeTuple> tuples = new ArrayList<>(map.orElseThrow().getValue());
 		int position = 0;
 		for (NodeTuple tuple : otherMap.orElseThrow().getValue()) {
-			int index = indexOfKey(tuples, keyName(tuple));
+			String key = keyName(tuple);
+			if (List.of(ownedKeys).contains(key)) {
+				continue;
+			}
+			int index = indexOfKey(tuples, key);
 			if (index < 0) {
 				tuples.add(position, tuple);
 				position++;

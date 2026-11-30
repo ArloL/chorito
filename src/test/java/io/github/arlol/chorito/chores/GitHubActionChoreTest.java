@@ -135,6 +135,44 @@ public class GitHubActionChoreTest {
 	}
 
 	@Test
+	void choresWorkflowKeepsTheTopLevelKeysTheTemplateLacks() throws Exception {
+		Path workflow = extension.root()
+				.resolve(".github/workflows/chores.yaml");
+		FilesSilent.writeString(workflow, """
+				on:
+				  workflow_dispatch:
+				permissions: {}
+				concurrency: chores
+
+				# a step's pipeline is red when any command in it is
+				defaults:
+				  run:
+				    shell: bash -e -o pipefail {0}
+
+				jobs:
+				  chores:
+				    runs-on: ubuntu-latest
+				""");
+		ChoreContext context = extension.choreContext()
+				.toBuilder()
+				.remotes(List.of("https://github.com/example/example"))
+				.build();
+
+		new GitHubActionChore().doit(context);
+
+		assertThat(workflow).content().contains("""
+				concurrency: chores
+
+				# a step's pipeline is red when any command in it is
+				defaults:
+				  run:
+				    shell: bash -e -o pipefail {0}
+
+				jobs:
+				""");
+	}
+
+	@Test
 	public void testChoresSetSchedule53445() throws Exception {
 		Path workflow = extension.root()
 				.resolve(".github/workflows/chores.yaml");

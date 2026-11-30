@@ -97,6 +97,49 @@ public class CodeQlAnalysisChoreTest {
 				""").doesNotContain("- main");
 	}
 
+	/**
+	 * Without its defaults, a run step with no shell of its own runs bash
+	 * without pipefail, and a piped command's failure passes.
+	 */
+	@Test
+	public void testKeepsTheTopLevelKeysTheTemplateLacks() throws Exception {
+		ChoreContext context = extension.choreContext()
+				.toBuilder()
+				.remotes(List.of("https://github.com/example/example"))
+				.gitHubRepositoryIsPublic(_ -> true)
+				.randomGenerator(new FakeRandomGenerator())
+				.build();
+		Path workflow = context
+				.resolve(".github/workflows/codeql-analysis.yaml");
+		FilesSilent.writeString(workflow, """
+				on:
+				  pull_request:
+				permissions: {}
+
+				# a step's pipeline is red when any command in it is
+				defaults:
+				  run:
+				    shell: bash -e -o pipefail {0}
+
+				jobs:
+				  analyze:
+				    runs-on: ubuntu-latest
+				""");
+
+		new CodeQlAnalysisChore().doit(context);
+
+		assertThat(FilesSilent.readString(workflow)).contains("""
+				permissions: {}
+
+				# a step's pipeline is red when any command in it is
+				defaults:
+				  run:
+				    shell: bash -e -o pipefail {0}
+
+				jobs:
+				""");
+	}
+
 	@Test
 	public void testJava() throws Exception {
 		FilesSilent.touch(extension.root().resolve("pom.xml"));

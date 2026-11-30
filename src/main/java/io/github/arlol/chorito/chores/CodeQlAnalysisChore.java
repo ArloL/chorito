@@ -67,6 +67,9 @@ public class CodeQlAnalysisChore implements Chore {
 			before = workflowFile.asStringWithoutVersions();
 			template.setOn(workflowFile.getOn());
 			template.setEnv(workflowFile.getEnv());
+			// The env is the template's: it drops the JAVA_VERSION older
+			// workflows set.
+			template.addTopLevelKeysFrom(workflowFile, "env");
 		}
 
 		// After setOn, so it catches both the block just copied from the

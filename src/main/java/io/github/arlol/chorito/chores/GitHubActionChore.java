@@ -306,6 +306,7 @@ public class GitHubActionChore implements Chore {
 						.filter(c -> !c.equals("1 6 16 * *"))
 						.orElse(randomDayOfMonth);
 				templateWorkflow.setOnScheduleCron(cron);
+				templateWorkflow.addTopLevelKeysFrom(choresWorkflow);
 			} else {
 				choresWorkflow = templateWorkflow.copy();
 				templateWorkflow.setOnScheduleCron(randomDayOfMonth);
