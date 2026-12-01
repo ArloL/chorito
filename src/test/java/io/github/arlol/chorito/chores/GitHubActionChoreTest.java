@@ -58,6 +58,25 @@ public class GitHubActionChoreTest {
 			          deploy
 			""";
 
+	private static final String DOWNLOAD_MAVEN_WRAPPER = "$/.github/actions/download-maven-wrapper";
+	private static final String GRAAL_MAIN_WORKFLOW = """
+			jobs:
+			  version:
+			    runs-on: ubuntu-latest
+			    steps:
+			    - run: echo version
+			  linux:
+			    needs: version
+			    runs-on: ubuntu-latest
+			    steps:
+			    - name: Build
+			      run: ./mvnw verify
+			  release:
+			    runs-on: ubuntu-latest
+			    steps:
+			    - uses: actions/download-artifact@abc # v8.0.1
+			""";
+
 	@RegisterExtension
 	final FileSystemExtension extension = new FileSystemExtension();
 
@@ -1292,6 +1311,44 @@ public class GitHubActionChoreTest {
 	}
 
 	@Test
+	void platformJobsLeaveOutChoritosOwnActions() throws Exception {
+		writeToolVersions(GRAAL_TOOL_VERSIONS);
+		Path workflow = extension.root().resolve(".github/workflows/main.yaml");
+		FilesSilent.writeString(workflow, GRAAL_MAIN_WORKFLOW);
+
+		new GitHubActionChore().doit(extension.choreContext());
+
+		assertThat(workflow).content().doesNotContain(DOWNLOAD_MAVEN_WRAPPER);
+	}
+
+	@Test
+	void platformJobsKeepActionsTheRepositoryHas() throws Exception {
+		writeToolVersions(GRAAL_TOOL_VERSIONS);
+		FilesSilent.writeString(
+				extension.root()
+						.resolve(DOWNLOAD_MAVEN_WRAPPER.substring(2))
+						.resolve("action.yml"),
+				"name: Download Maven wrapper distribution\n"
+		);
+		Path workflow = extension.root().resolve(".github/workflows/main.yaml");
+		FilesSilent.writeString(workflow, GRAAL_MAIN_WORKFLOW);
+
+		new GitHubActionChore().doit(extension.choreContext());
+
+		assertThat(jobWithoutVersions(workflow, WorkflowJobs.LINUX))
+				.contains("uses: " + DOWNLOAD_MAVEN_WRAPPER + "\n")
+				.isEqualTo(
+						removeVersions(
+								Yamls.asString(
+										Template.mainWorkflow()
+												.getJob(WorkflowJobs.LINUX)
+												.map(Node.class::cast)
+								)
+						)
+				);
+	}
+
+	@Test
 	public void testGraalProjectWithoutGraalInWorkflowStillUpdates()
 			throws Exception {
 		writeToolVersions(GRAAL_TOOL_VERSIONS);
@@ -1490,13 +1547,12 @@ public class GitHubActionChoreTest {
 		);
 	}
 
-	private static String templateJobWithoutVersions(String job) {
+	/** The template's job as a repository without chorito's actions gets it. */
+	private String templateJobWithoutVersions(String job) {
+		var template = Template.mainWorkflow();
+		template.removeLocalActionsMissingFrom(extension.choreContext());
 		return removeVersions(
-				Yamls.asString(
-						Template.mainWorkflow()
-								.getJob(job)
-								.map(Node.class::cast)
-				)
+				Yamls.asString(template.getJob(job).map(Node.class::cast))
 		);
 	}
 
