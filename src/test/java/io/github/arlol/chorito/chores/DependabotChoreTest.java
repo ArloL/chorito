@@ -645,6 +645,172 @@ public class DependabotChoreTest {
 	}
 
 	@Test
+	public void testPyprojectTomlWithUvLock() throws Exception {
+		FilesSilent.touch(extension.root().resolve("pyproject.toml"));
+		FilesSilent.touch(extension.root().resolve("uv.lock"));
+
+		doit();
+
+		Path dependabot = extension.root().resolve(".github/dependabot.yml");
+		assertThat(dependabot).content().isEqualTo("""
+				version: 2
+				updates:
+				- package-ecosystem: "github-actions"
+				  directory: "/"
+				  schedule:
+				    interval: "monthly"
+				  cooldown:
+				    default-days: 7
+				  open-pull-requests-limit: 10
+				  groups:
+				    github-codeql-action:
+				      patterns:
+				      - "github/codeql-action*"
+				- package-ecosystem: "uv"
+				  directory: "/"
+				  schedule:
+				    interval: "monthly"
+				  cooldown:
+				    default-days: 7
+				  open-pull-requests-limit: 10
+				""");
+	}
+
+	@Test
+	public void testUvLockOnlyAppliesToItsOwnDirectory() throws Exception {
+		FilesSilent.touch(extension.root().resolve("pyproject.toml"));
+		FilesSilent.touch(extension.root().resolve("app/pyproject.toml"));
+		FilesSilent.touch(extension.root().resolve("app/uv.lock"));
+
+		doit();
+
+		Path dependabot = extension.root().resolve(".github/dependabot.yml");
+		assertThat(dependabot).content().isEqualTo("""
+				version: 2
+				updates:
+				- package-ecosystem: "github-actions"
+				  directory: "/"
+				  schedule:
+				    interval: "monthly"
+				  cooldown:
+				    default-days: 7
+				  open-pull-requests-limit: 10
+				  groups:
+				    github-codeql-action:
+				      patterns:
+				      - "github/codeql-action*"
+				- package-ecosystem: "pip"
+				  directory: "/"
+				  schedule:
+				    interval: "monthly"
+				  cooldown:
+				    default-days: 7
+				  open-pull-requests-limit: 10
+				- package-ecosystem: "uv"
+				  directory: "/app/"
+				  schedule:
+				    interval: "monthly"
+				  cooldown:
+				    default-days: 7
+				  open-pull-requests-limit: 10
+				""");
+	}
+
+	@Test
+	public void testExistingPipEntryBecomesUv() throws Exception {
+		FilesSilent.touch(extension.root().resolve("pyproject.toml"));
+		FilesSilent.touch(extension.root().resolve("uv.lock"));
+		Path dependabot = extension.root().resolve(".github/dependabot.yml");
+		FilesSilent.writeString(dependabot, """
+				version: 2
+				updates:
+				- package-ecosystem: "github-actions"
+				  directory: "/"
+				  schedule:
+				    interval: "monthly"
+				  cooldown:
+				    default-days: 7
+				  open-pull-requests-limit: 10
+				  groups:
+				    github-codeql-action:
+				      patterns:
+				      - "github/codeql-action*"
+				- package-ecosystem: "pip"
+				  directory: "/"
+				  schedule:
+				    interval: "weekly"
+				  cooldown:
+				    default-days: 7
+				  open-pull-requests-limit: 10
+				""");
+
+		doit();
+
+		assertThat(dependabot).content().isEqualTo("""
+				version: 2
+				updates:
+				- package-ecosystem: "github-actions"
+				  directory: "/"
+				  schedule:
+				    interval: "monthly"
+				  cooldown:
+				    default-days: 7
+				  open-pull-requests-limit: 10
+				  groups:
+				    github-codeql-action:
+				      patterns:
+				      - "github/codeql-action*"
+				- package-ecosystem: "uv"
+				  directory: "/"
+				  schedule:
+				    interval: "weekly"
+				  cooldown:
+				    default-days: 7
+				  open-pull-requests-limit: 10
+				""");
+	}
+
+	@Test
+	public void testPipfileKeepsPipNextToUvLock() throws Exception {
+		FilesSilent.touch(extension.root().resolve("Pipfile"));
+		FilesSilent.touch(extension.root().resolve("pyproject.toml"));
+		FilesSilent.touch(extension.root().resolve("uv.lock"));
+
+		doit();
+
+		Path dependabot = extension.root().resolve(".github/dependabot.yml");
+		assertThat(dependabot).content().isEqualTo("""
+				version: 2
+				updates:
+				- package-ecosystem: "github-actions"
+				  directory: "/"
+				  schedule:
+				    interval: "monthly"
+				  cooldown:
+				    default-days: 7
+				  open-pull-requests-limit: 10
+				  groups:
+				    github-codeql-action:
+				      patterns:
+				      - "github/codeql-action*"
+				- package-ecosystem: "pip"
+				  directory: "/"
+				  schedule:
+				    interval: "monthly"
+				  cooldown:
+				    default-days: 7
+				  open-pull-requests-limit: 10
+				- package-ecosystem: "uv"
+				  directory: "/"
+				  schedule:
+				    interval: "monthly"
+				  cooldown:
+				    default-days: 7
+				  open-pull-requests-limit: 10
+				""");
+	}
+
+	@Test
 	public void testDevcontainerJson() throws Exception {
 		FilesSilent.touch(
 				extension.root().resolve(".devcontainer/devcontainer.json")

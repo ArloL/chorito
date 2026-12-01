@@ -1,6 +1,7 @@
 package io.github.arlol.chorito.chores;
 
 import java.nio.file.Path;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -48,7 +49,7 @@ public class DependabotChore implements Chore {
 		dependabotConfigFile.addEcosystemInDirectory("github-actions", "/");
 		addEcosystemIfFileNameMatches("(?i).*dockerfile", "docker", context);
 		addEcosystemIfFileExists("Pipfile", "pip", context);
-		addEcosystemIfFileExists("pyproject.toml", "pip", context);
+		addPyprojectTomlEcosystems(context);
 		addEcosystemIfFileExists("package.json", "npm", context);
 		addEcosystemIfFileExists("go.mod", "gomod", context);
 		addEcosystemIfFileExists("build.gradle", "gradle", context);
@@ -73,6 +74,44 @@ public class DependabotChore implements Chore {
 		FilesSilent.writeString(dependabotYml, dependabotConfigFile.asString());
 
 		return context;
+	}
+
+	/**
+	 * A pyproject.toml with a uv.lock next to it needs the uv ecosystem:
+	 * Dependabot's pip ecosystem bumps pyproject.toml but leaves uv.lock stale,
+	 * which breaks {@code uv sync --locked}. An existing pip entry for such a
+	 * directory is switched to uv, unless a Pipfile there still needs pip.
+	 */
+	private void addPyprojectTomlEcosystems(ChoreContext context) {
+		Set<Path> textFiles = Set.copyOf(context.textFiles());
+		Predicate<Path> hasUvLock = path -> textFiles
+				.contains(path.resolveSibling("uv.lock"));
+		addEcosystemIfFilterMatches(
+				context,
+				path -> path.endsWith("pyproject.toml")
+						&& !hasUvLock.test(path),
+				"pip",
+				Function.identity()
+		);
+		context.textFiles()
+				.stream()
+				.filter(path -> path.endsWith("pyproject.toml"))
+				.filter(hasUvLock)
+				.forEach(path -> {
+					String rootRelativePath = getRootRelativePath(
+							context.root(),
+							context.resolve(path)
+					);
+					if (!textFiles.contains(path.resolveSibling("Pipfile"))) {
+						dependabotConfigFile.replaceEcosystemInDirectory(
+								"pip",
+								"uv",
+								rootRelativePath
+						);
+					}
+					dependabotConfigFile
+							.addEcosystemInDirectory("uv", rootRelativePath);
+				});
 	}
 
 	private void addCompositeGitHubActions(ChoreContext context) {
