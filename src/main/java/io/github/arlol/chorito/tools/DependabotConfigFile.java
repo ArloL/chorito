@@ -15,6 +15,7 @@ import static io.github.arlol.chorito.tools.Yamls.setKey;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import org.snakeyaml.engine.v2.nodes.MappingNode;
@@ -61,20 +62,52 @@ public class DependabotConfigFile {
 			String packageEcosystem,
 			String directory
 	) {
+		return getUpdatesAsMappingNode()
+				.anyMatch(isEcosystemInDirectory(packageEcosystem, directory));
+	}
+
+	private Predicate<MappingNode> isEcosystemInDirectory(
+			String packageEcosystem,
+			String directory
+	) {
 		var directoryWithoutTrailingSlash = directory
 				.substring(0, directory.length() - 1);
-		return getUpdatesAsMappingNode().anyMatch(step -> {
-			return scalarValue(getKeyAsNode(step, PACKAGE_ECOSYSTEM))
-					.filter(packageEcosystem::equals)
-					.isPresent()
-					&& scalarValue(getKeyAsNode(step, "directory"))
-							.filter(
-									value -> directory.equals(value)
-											|| directoryWithoutTrailingSlash
-													.equals(value)
-							)
-							.isPresent();
-		});
+		return step -> scalarValue(getKeyAsNode(step, PACKAGE_ECOSYSTEM))
+				.filter(packageEcosystem::equals)
+				.isPresent()
+				&& scalarValue(getKeyAsNode(step, "directory"))
+						.filter(
+								value -> directory.equals(value)
+										|| directoryWithoutTrailingSlash
+												.equals(value)
+						)
+						.isPresent();
+	}
+
+	/**
+	 * Switches existing entries of {@code oldEcosystem} in {@code directory} to
+	 * {@code newEcosystem}, keeping their settings. If an entry for
+	 * {@code newEcosystem} already exists there, the old entries are dropped
+	 * instead so the directory isn't listed twice.
+	 */
+	public void replaceEcosystemInDirectory(
+			String oldEcosystem,
+			String newEcosystem,
+			String directory
+	) {
+		var isOld = isEcosystemInDirectory(oldEcosystem, directory);
+		if (hasEcosystemWithDirectory(newEcosystem, directory)) {
+			getUpdates().removeIf(node -> isOld.test(nodeAsMap(node)));
+			return;
+		}
+		getUpdatesAsMappingNode().filter(isOld)
+				.forEach(
+						update -> setKey(
+								update,
+								PACKAGE_ECOSYSTEM,
+								newScalar(newEcosystem)
+						)
+				);
 	}
 
 	public void addEcosystemInDirectory(String ecosystem, String directory) {
