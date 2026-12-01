@@ -14,6 +14,7 @@ import static io.github.arlol.chorito.tools.Yamls.removeKey;
 import static io.github.arlol.chorito.tools.Yamls.scalarValue;
 import static io.github.arlol.chorito.tools.Yamls.setKey;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
@@ -53,6 +54,12 @@ public class GitHubActionsWorkflowFile {
 	private static final String TOOL_VERSIONS = ".tool-versions";
 	private static final String ENV = "env";
 	private static final String WITH = "with";
+	/**
+	 * Where a workflow finds the actions its own repository keeps: by the
+	 * self-repository syntax, or relative to the checked-out workspace.
+	 */
+	private static final List<String> LOCAL_ACTIONS = List
+			.of("$/.github/actions/", "./.github/actions/");
 	private static final Pattern USES_VERSION = Pattern
 			.compile("(?m)^([ \\t-]*uses:[^@\\n]*)@[^\\n]*");
 	/**
@@ -968,6 +975,39 @@ public class GitHubActionsWorkflowFile {
 			removeStepByName(job, "Move artifacts");
 			removeStepUsing(job, "actions/upload-artifact");
 		});
+	}
+
+	/**
+	 * Drops every step using an action under {@code .github/actions} that
+	 * {@code context} does not have.
+	 * <p>
+	 * The templates are chorito's own workflows, and the actions chorito keeps
+	 * in its own repository are steps there like any other. Copied into a
+	 * repository without them, such a step fails the job before it does
+	 * anything. Removing them where the action is missing, rather than from
+	 * every template, keeps them in chorito itself, whose chores run on its own
+	 * workflows too.
+	 */
+	public void removeLocalActionsMissingFrom(ChoreContext context) {
+		for (String jobName : jobNames()) {
+			removeSteps(
+					jobName,
+					step -> scalarValue(getKeyAsNode(nodeAsMap(step), "uses"))
+							.filter(
+									uses -> LOCAL_ACTIONS.stream()
+											.anyMatch(uses::startsWith)
+							)
+							.filter(uses -> !hasLocalAction(context, uses))
+							.isPresent()
+			);
+		}
+	}
+
+	private static boolean hasLocalAction(ChoreContext context, String uses) {
+		// Both prefixes are two characters: "$/" and "./".
+		Path action = context.resolve(uses.substring(2));
+		return FilesSilent.exists(action.resolve("action.yml"))
+				|| FilesSilent.exists(action.resolve("action.yaml"));
 	}
 
 	public void removeStepUsing(String jobName, String actionName) {

@@ -206,6 +206,7 @@ public class GitHubActionChore implements Chore {
 		}
 
 		var currentMain = Template.mainWorkflow();
+		currentMain.removeLocalActionsMissingFrom(context);
 		String before = main.asStringWithoutVersions();
 		WorkflowJobs.PLATFORMS
 				.forEach(job -> main.setJob(job, currentMain.getJob(job)));

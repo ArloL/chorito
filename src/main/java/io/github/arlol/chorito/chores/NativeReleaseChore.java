@@ -38,6 +38,7 @@ public class NativeReleaseChore implements Chore {
 	@Override
 	public ChoreContext doit(ChoreContext context) {
 		var template = Template.mainWorkflow();
+		template.removeLocalActionsMissingFrom(context);
 		var armJob = template.getJob(WorkflowJobs.LINUX_ARM);
 		var prepareStep = template
 				.getStepByName(WorkflowJobs.RELEASE, PREPARE_ARTIFACTS_STEP);

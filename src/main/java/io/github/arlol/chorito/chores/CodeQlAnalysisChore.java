@@ -55,6 +55,7 @@ public class CodeQlAnalysisChore implements Chore {
 				context.randomGenerator()
 		);
 		var template = Template.codeQlAnalysisWorkflow();
+		template.removeLocalActionsMissingFrom(context);
 		template.setOnScheduleCron(randomCronBuilder.randomDayOfMonth());
 
 		Path codeqlWorkflow = context

@@ -77,6 +77,8 @@ jobs:
       uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
       with:
         languages: ${{ matrix.language }}
+    - name: Download Maven wrapper distribution
+      uses: $/.github/actions/download-maven-wrapper
     - name: Autobuild
       uses: github/codeql-action/autobuild@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
       env:

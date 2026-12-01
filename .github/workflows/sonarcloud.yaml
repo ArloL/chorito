@@ -81,6 +81,8 @@ jobs:
         key: ${{ runner.os }}-sonar
         path: ~/.sonar/cache
         restore-keys: ${{ runner.os }}-sonar
+    - name: Download Maven wrapper distribution
+      uses: $/.github/actions/download-maven-wrapper
     - name: Build and analyze
       env:
         SKIP_GRAALVM_NATIVE_IMAGE_BUILD: true
