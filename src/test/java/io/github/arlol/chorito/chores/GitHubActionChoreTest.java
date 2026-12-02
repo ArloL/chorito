@@ -729,6 +729,38 @@ public class GitHubActionChoreTest {
 	}
 
 	/**
+	 * The SARIF job comes from the template, so its pin must not set back the
+	 * one Renovate already bumped.
+	 */
+	@Test
+	void checkActionsWorkflowKeepsANewerUploadSarifPin() throws Exception {
+		Path workflow = extension.root()
+				.resolve(".github/workflows/check-actions.yaml");
+		String own = ClassPathFiles
+				.readString("github-settings/workflows/check-actions.yaml");
+		FilesSilent.writeString(
+				workflow,
+				own.replaceAll("(?m)^ *timeout-minutes: .*\\n", "")
+						.replaceAll(
+								"upload-sarif@.*",
+								"upload-sarif@abc123 # v999.0.0"
+						)
+		);
+		ChoreContext context = extension.choreContext()
+				.toBuilder()
+				.remotes(List.of("https://github.com/example/example"))
+				.branches(List.of("main"))
+				.randomGenerator(new FakeRandomGenerator())
+				.build();
+
+		new GitHubActionChore().doit(context);
+
+		assertThat(workflow).content()
+				.contains("timeout-minutes")
+				.contains("upload-sarif@abc123 # v999.0.0");
+	}
+
+	/**
 	 * A public repository always has code scanning, and a ruleset that requires
 	 * zizmor's analysis waits forever for one that is never uploaded.
 	 */

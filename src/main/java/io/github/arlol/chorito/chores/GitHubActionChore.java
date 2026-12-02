@@ -581,7 +581,6 @@ public class GitHubActionChore implements Chore {
 			template.setOnScheduleCron(randomDayOfMonth);
 		}
 		template.addTopLevelKeysFrom(existing);
-		template.keepNewerPinsFrom(existing);
 		if (existing.hasStepUsing(
 				WorkflowJobs.ZIZMOR,
 				Template.UPLOAD_SARIF_ACTION
@@ -592,6 +591,8 @@ public class GitHubActionChore implements Chore {
 				WorkflowJobs.DEBUG,
 				existing.getJob(WorkflowJobs.DEBUG)
 		);
+		// Last: the jobs above come from the template, pins included.
+		template.keepNewerPinsFrom(existing);
 	}
 
 	void actionsCheckoutWithPersistCredentials(ChoreContext context) {
