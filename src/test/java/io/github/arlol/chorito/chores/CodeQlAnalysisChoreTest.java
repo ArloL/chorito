@@ -392,4 +392,28 @@ public class CodeQlAnalysisChoreTest {
 		);
 	}
 
+	@Test
+	public void testKeepsTheRepositorysNewerActionPins() throws Exception {
+		ChoreContext context = extension.choreContext()
+				.toBuilder()
+				.remotes(List.of("https://github.com/example/example"))
+				.gitHubRepositoryIsPublic(_ -> true)
+				.randomGenerator(new FakeRandomGenerator())
+				.build();
+		Path workflow = context
+				.resolve(".github/workflows/codeql-analysis.yaml");
+		FilesSilent.writeString(workflow, """
+				jobs:
+				  analyze:
+				    steps:
+				    - uses: github/codeql-action/init@abc123 # v999.0.0
+				""");
+
+		new CodeQlAnalysisChore().doit(context);
+
+		assertThat(FilesSilent.readString(workflow))
+				.contains("github/codeql-action/init@abc123 # v999.0.0")
+				.doesNotContain("github/codeql-action/analyze@abc123");
+	}
+
 }

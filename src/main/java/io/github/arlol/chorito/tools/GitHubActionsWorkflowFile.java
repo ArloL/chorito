@@ -15,7 +15,9 @@ import static io.github.arlol.chorito.tools.Yamls.scalarValue;
 import static io.github.arlol.chorito.tools.Yamls.setKey;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +26,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.snakeyaml.engine.v2.common.ScalarStyle;
@@ -56,6 +59,9 @@ public class GitHubActionsWorkflowFile {
 	public static final String SETUP_MAVEN_WRAPPER = "ArloL/setup-maven-wrapper";
 	private static final Pattern USES_VERSION = Pattern
 			.compile("(?m)^([ \\t-]*uses:[^@\\n]*)@[^\\n]*");
+	private static final Pattern USES_PIN = Pattern.compile(
+			"(?m)^([ \\t-]*uses:[ \\t]*)([^@\\s]+)@([0-9a-f]+[ \\t]*#[ \\t]*(v?\\d+(?:\\.\\d+)*))[ \\t]*$"
+	);
 	/**
 	 * The pins Renovate's customManagers:githubActionsVersions preset updates:
 	 * a "# renovate:" comment above an env var ending in _VERSION.
@@ -112,6 +118,52 @@ public class GitHubActionsWorkflowFile {
 
 	public GitHubActionsWorkflowFile copy() {
 		return new GitHubActionsWorkflowFile(asString());
+	}
+
+	/**
+	 * Takes every action pin {@code existing} holds at a newer version, so a
+	 * template older than the repository's Renovate updates does not set it
+	 * back.
+	 */
+	public void keepNewerPinsFrom(GitHubActionsWorkflowFile existing) {
+		Map<String, String> newest = new HashMap<>();
+		Matcher pins = USES_PIN.matcher(existing.asString());
+		while (pins.find()) {
+			newest.merge(
+					pins.group(2),
+					pins.group(3),
+					(a, b) -> isNewer(b, a) ? b : a
+			);
+		}
+		String kept = USES_PIN.matcher(asString()).replaceAll(pin -> {
+			String theirs = newest.get(pin.group(2));
+			String ref = theirs != null && isNewer(theirs, pin.group(3))
+					? theirs
+					: pin.group(3);
+			return Matcher
+					.quoteReplacement(pin.group(1) + pin.group(2) + "@" + ref);
+		});
+		root = Yamls.load(kept);
+	}
+
+	private static boolean isNewer(String pin, String than) {
+		int[] a = pinVersion(pin);
+		int[] b = pinVersion(than);
+		for (int i = 0; i < Math.max(a.length, b.length); i++) {
+			int compared = Integer
+					.compare(i < a.length ? a[i] : 0, i < b.length ? b[i] : 0);
+			if (compared != 0) {
+				return compared > 0;
+			}
+		}
+		return false;
+	}
+
+	private static int[] pinVersion(String pin) {
+		String version = pin.substring(pin.indexOf('#') + 1).strip();
+		return Arrays.stream(version.replaceFirst("^v", "").split("\\."))
+				.mapToInt(Integer::parseInt)
+				.toArray();
 	}
 
 	public String asStringWithoutVersions() {

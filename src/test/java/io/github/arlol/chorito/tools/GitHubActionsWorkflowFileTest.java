@@ -778,4 +778,48 @@ public class GitHubActionsWorkflowFileTest {
 		).doesNotContain("env");
 	}
 
+	@Test
+	public void keepNewerPinsFromKeepsTheRepositorysNewerPin() {
+		var template = new GitHubActionsWorkflowFile("""
+				jobs:
+				  analyze:
+				    steps:
+				    - uses: github/codeql-action/init@aaa # v4.39.4
+				    - uses: actions/checkout@ccc # v6.0.0
+				""");
+		template.keepNewerPinsFrom(new GitHubActionsWorkflowFile("""
+				jobs:
+				  analyze:
+				    steps:
+				    - uses: github/codeql-action/init@bbb # v4.39.5
+				    - uses: actions/checkout@ddd # v5.9.9
+				"""));
+
+		assertThat(template.asString())
+				.contains("github/codeql-action/init@bbb # v4.39.5")
+				.contains("actions/checkout@ccc # v6.0.0");
+	}
+
+	@Test
+	public void keepNewerPinsFromKeepsOnlyCommentedPins() {
+		var template = new GitHubActionsWorkflowFile("""
+				jobs:
+				  analyze:
+				    steps:
+				    - uses: actions/checkout@ccc # v6.0.0
+				    - uses: actions/cache@eee # v4.0.0
+				""");
+		template.keepNewerPinsFrom(new GitHubActionsWorkflowFile("""
+				jobs:
+				  analyze:
+				    steps:
+				    - uses: actions/checkout@v7
+				    - uses: actions/cache@main
+				"""));
+
+		assertThat(template.asString())
+				.contains("actions/checkout@ccc # v6.0.0")
+				.contains("actions/cache@eee # v4.0.0");
+	}
+
 }
