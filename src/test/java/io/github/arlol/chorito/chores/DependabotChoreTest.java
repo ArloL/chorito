@@ -2,6 +2,7 @@ package io.github.arlol.chorito.chores;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.FileSystem;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -11,6 +12,9 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import io.github.arlol.chorito.tools.ChoreContext;
 import io.github.arlol.chorito.tools.FileSystemExtension;
 import io.github.arlol.chorito.tools.FilesSilent;
+import io.github.arlol.chorito.tools.PathChoreContext;
+
+import com.github.marschall.memoryfilesystem.MemoryFileSystemBuilder;
 
 public class DependabotChoreTest {
 
@@ -407,6 +411,35 @@ public class DependabotChoreTest {
 				      patterns:
 				      - "github/codeql-action*"
 				""");
+	}
+
+	@Test
+	void compositeActionDirectoryUsesForwardSlashesOnWindows()
+			throws Exception {
+		try (FileSystem windows = MemoryFileSystemBuilder.newWindows()
+				.build()) {
+			Path root = windows.getPath("C:\\a\\repo");
+			FilesSilent.writeString(
+					root.resolve(".github\\actions\\hello\\action.yml"),
+					"runs:\n  using: composite\n"
+			);
+
+			new DependabotChore().doit(
+					PathChoreContext.newBuilder(root)
+							.build()
+							.toBuilder()
+							.remotes(
+									List.of(
+											"https://github.com/example/example"
+									)
+							)
+							.build()
+			);
+
+			assertThat(root.resolve(".github\\dependabot.yml")).content()
+					.contains("  directory: \"/.github/actions/hello/\"\n")
+					.doesNotContain("\\");
+		}
 	}
 
 	@Test

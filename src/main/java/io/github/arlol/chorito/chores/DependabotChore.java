@@ -154,8 +154,16 @@ public class DependabotChore implements Chore {
 				});
 	}
 
+	/**
+	 * The directory as dependabot.yml names it, with forward slashes whatever
+	 * the platform: on Windows a {@link Path} prints with backslashes, which
+	 * Dependabot does not read and which never match the entry written
+	 * elsewhere, so the chore would add a duplicate.
+	 */
 	private String getRootRelativePath(Path root, Path path) {
-		String rootRelativePath = root.relativize(path.getParent()).toString();
+		Path relative = root.relativize(path.getParent());
+		String rootRelativePath = relative.toString()
+				.replace(relative.getFileSystem().getSeparator(), "/");
 		if (!rootRelativePath.startsWith("/")) {
 			rootRelativePath = "/" + rootRelativePath;
 		}
