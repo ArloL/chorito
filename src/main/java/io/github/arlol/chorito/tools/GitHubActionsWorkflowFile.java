@@ -14,7 +14,6 @@ import static io.github.arlol.chorito.tools.Yamls.removeKey;
 import static io.github.arlol.chorito.tools.Yamls.scalarValue;
 import static io.github.arlol.chorito.tools.Yamls.setKey;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
@@ -54,12 +53,7 @@ public class GitHubActionsWorkflowFile {
 	private static final String TOOL_VERSIONS = ".tool-versions";
 	private static final String ENV = "env";
 	private static final String WITH = "with";
-	/**
-	 * Where a workflow finds the actions its own repository keeps: by the
-	 * self-repository syntax, or relative to the checked-out workspace.
-	 */
-	private static final List<String> LOCAL_ACTIONS = List
-			.of("$/.github/actions/", "./.github/actions/");
+	public static final String SETUP_MAVEN_WRAPPER = "ArloL/setup-maven-wrapper";
 	private static final Pattern USES_VERSION = Pattern
 			.compile("(?m)^([ \\t-]*uses:[^@\\n]*)@[^\\n]*");
 	/**
@@ -978,36 +972,53 @@ public class GitHubActionsWorkflowFile {
 	}
 
 	/**
-	 * Drops every step using an action under {@code .github/actions} that
-	 * {@code context} does not have.
-	 * <p>
-	 * The templates are chorito's own workflows, and the actions chorito keeps
-	 * in its own repository are steps there like any other. Copied into a
-	 * repository without them, such a step fails the job before it does
-	 * anything. Removing them where the action is missing, rather than from
-	 * every template, keeps them in chorito itself, whose chores run on its own
-	 * workflows too.
+	 * Drops every setup-maven-wrapper step when {@code context} has no
+	 * {@code mvnw}: the action fails a job with no wrapper to set up.
 	 */
-	public void removeLocalActionsMissingFrom(ChoreContext context) {
-		for (String jobName : jobNames()) {
-			removeSteps(
-					jobName,
-					step -> scalarValue(getKeyAsNode(nodeAsMap(step), "uses"))
-							.filter(
-									uses -> LOCAL_ACTIONS.stream()
-											.anyMatch(uses::startsWith)
-							)
-							.filter(uses -> !hasLocalAction(context, uses))
-							.isPresent()
-			);
+	public void removeSetupMavenWrapperUnlessWrapped(ChoreContext context) {
+		if (hasMavenWrapper(context)) {
+			return;
 		}
+		jobNames().forEach(job -> removeStepUsing(job, SETUP_MAVEN_WRAPPER));
 	}
 
-	private static boolean hasLocalAction(ChoreContext context, String uses) {
-		// Both prefixes are two characters: "$/" and "./".
-		Path action = context.resolve(uses.substring(2));
-		return FilesSilent.exists(action.resolve("action.yml"))
-				|| FilesSilent.exists(action.resolve("action.yaml"));
+	/**
+	 * Whether a {@code mvnw} sits next to a {@code pom.xml}. A wrapper alone is
+	 * a fixture, such as the ones setup-maven-wrapper tests itself with.
+	 */
+	public static boolean hasMavenWrapper(ChoreContext context) {
+		return context.textFiles()
+				.stream()
+				.filter(file -> file.endsWith("mvnw"))
+				.anyMatch(
+						wrapper -> FilesSilent
+								.exists(wrapper.resolveSibling("pom.xml"))
+				);
+	}
+
+	/**
+	 * Inserts {@code step} above the first Maven step of every job that runs
+	 * Maven and has no setup-maven-wrapper step yet, so the wrapper's download
+	 * gets retries rather than failing the build on one hiccup.
+	 */
+	public void setUpMavenWrapperBeforeMaven(Node step) {
+		for (String jobName : jobNames()) {
+			if (hasStepUsing(jobName, SETUP_MAVEN_WRAPPER)) {
+				continue;
+			}
+			List<Node> steps = new ArrayList<>(steps(jobName));
+			for (int i = 0; i < steps.size(); i++) {
+				if (runsMaven(nodeAsMap(steps.get(i)))) {
+					steps.add(i, deepCopy(step));
+					setKey(
+							getJob(jobName).orElseThrow(),
+							STEPS,
+							newSequence(steps)
+					);
+					break;
+				}
+			}
+		}
 	}
 
 	public void removeStepUsing(String jobName, String actionName) {

@@ -165,7 +165,8 @@ public class GitHubActionChore implements Chore {
 				new Migration(
 						"narrowBranchConditions",
 						this::narrowBranchConditions
-				)
+				),
+				new Migration("setUpMavenWrapper", this::setUpMavenWrapper)
 		);
 	}
 
@@ -206,7 +207,7 @@ public class GitHubActionChore implements Chore {
 		}
 
 		var currentMain = Template.mainWorkflow();
-		currentMain.removeLocalActionsMissingFrom(context);
+		currentMain.removeSetupMavenWrapperUnlessWrapped(context);
 		String before = main.asStringWithoutVersions();
 		WorkflowJobs.PLATFORMS
 				.forEach(job -> main.setJob(job, currentMain.getJob(job)));
@@ -215,6 +216,17 @@ public class GitHubActionChore implements Chore {
 		if (!after.equals(before)) {
 			FilesSilent.writeString(mainYaml, main.asString());
 		}
+	}
+
+	void setUpMavenWrapper(ChoreContext context) {
+		if (!GitHubActionsWorkflowFile.hasMavenWrapper(context)) {
+			return;
+		}
+		Node step = Template.setupMavenWrapperStep().orElseThrow();
+		GitHubActionsWorkflowFile.updateEach(
+				context,
+				workflow -> workflow.setUpMavenWrapperBeforeMaven(step)
+		);
 	}
 
 	void updateDebugSteps(ChoreContext context) {
