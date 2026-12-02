@@ -58,7 +58,7 @@ public class GitHubActionChoreTest {
 			          deploy
 			""";
 
-	private static final String DOWNLOAD_MAVEN_WRAPPER = "$/.github/actions/download-maven-wrapper";
+	private static final String SETUP_MAVEN_WRAPPER = "uses: ArloL/setup-maven-wrapper@";
 	private static final String GRAAL_MAIN_WORKFLOW = """
 			jobs:
 			  version:
@@ -1311,32 +1311,30 @@ public class GitHubActionChoreTest {
 	}
 
 	@Test
-	void platformJobsLeaveOutChoritosOwnActions() throws Exception {
+	void platformJobsLeaveOutSetupMavenWrapperWithoutAWrapper()
+			throws Exception {
 		writeToolVersions(GRAAL_TOOL_VERSIONS);
 		Path workflow = extension.root().resolve(".github/workflows/main.yaml");
 		FilesSilent.writeString(workflow, GRAAL_MAIN_WORKFLOW);
 
 		new GitHubActionChore().doit(extension.choreContext());
 
-		assertThat(workflow).content().doesNotContain(DOWNLOAD_MAVEN_WRAPPER);
+		assertThat(workflow).content().doesNotContain(SETUP_MAVEN_WRAPPER);
 	}
 
 	@Test
-	void platformJobsKeepActionsTheRepositoryHas() throws Exception {
+	void platformJobsSetUpTheMavenWrapper() throws Exception {
 		writeToolVersions(GRAAL_TOOL_VERSIONS);
-		FilesSilent.writeString(
-				extension.root()
-						.resolve(DOWNLOAD_MAVEN_WRAPPER.substring(2))
-						.resolve("action.yml"),
-				"name: Download Maven wrapper distribution\n"
-		);
+		FilesSilent
+				.writeString(extension.root().resolve("mvnw"), "#!/bin/sh\n");
+		FilesSilent.touch(extension.root().resolve("pom.xml"));
 		Path workflow = extension.root().resolve(".github/workflows/main.yaml");
 		FilesSilent.writeString(workflow, GRAAL_MAIN_WORKFLOW);
 
 		new GitHubActionChore().doit(extension.choreContext());
 
 		assertThat(jobWithoutVersions(workflow, WorkflowJobs.LINUX))
-				.contains("uses: " + DOWNLOAD_MAVEN_WRAPPER + "\n")
+				.contains(SETUP_MAVEN_WRAPPER)
 				.isEqualTo(
 						removeVersions(
 								Yamls.asString(
@@ -1346,6 +1344,95 @@ public class GitHubActionChoreTest {
 								)
 						)
 				);
+	}
+
+	@Test
+	void setsUpTheMavenWrapperBeforeTheFirstMavenStep() throws Exception {
+		FilesSilent
+				.writeString(extension.root().resolve("mvnw"), "#!/bin/sh\n");
+		FilesSilent.touch(extension.root().resolve("pom.xml"));
+		Path workflow = extension.root()
+				.resolve(".github/workflows/sonarcloud.yaml");
+		FilesSilent.writeString(workflow, """
+				jobs:
+				  sonarcloud:
+				    runs-on: ubuntu-latest
+				    steps:
+				    - uses: actions/checkout@abc # v7.0.1
+				    - name: Build
+				      run: ./mvnw verify
+				    - name: Analyze
+				      run: ./mvnw sonar:sonar
+				  other:
+				    runs-on: ubuntu-latest
+				    steps:
+				    - run: echo hello
+				""");
+
+		new GitHubActionChore().doit(extension.choreContext());
+		String once = FilesSilent.readString(workflow);
+		new GitHubActionChore().doit(extension.choreContext());
+
+		assertThat(FilesSilent.readString(workflow)).isEqualTo(once);
+		assertThat(removeVersions(once)).isEqualTo(removeVersions("""
+				permissions: {}
+				jobs:
+				  sonarcloud:
+				    runs-on: ubuntu-latest
+				    steps:
+				    - uses: actions/checkout@abc # v7.0.1
+				      with:
+				        persist-credentials: false
+				    - name: Setup Maven wrapper
+				      uses: ArloL/setup-maven-wrapper@abc # v1
+				    - name: Build
+				      run: ./mvnw verify
+				    - name: Analyze
+				      run: ./mvnw sonar:sonar
+				  other:
+				    runs-on: ubuntu-latest
+				    steps:
+				    - run: echo hello
+				"""));
+	}
+
+	@Test
+	void setsUpNoMavenWrapperForAWrapperWithoutAPom() throws Exception {
+		FilesSilent.writeString(
+				extension.root().resolve("test/mvnw"),
+				"#!/bin/sh\n"
+		);
+		Path workflow = extension.root().resolve(".github/workflows/main.yaml");
+		FilesSilent.writeString(workflow, """
+				jobs:
+				  test:
+				    runs-on: ubuntu-latest
+				    steps:
+				    - uses: $/
+				    - run: cd test && ./mvnw --version
+				""");
+
+		new GitHubActionChore().doit(extension.choreContext());
+
+		assertThat(workflow).content().doesNotContain(SETUP_MAVEN_WRAPPER);
+	}
+
+	@Test
+	void setsUpNoMavenWrapperWithoutAWrapper() throws Exception {
+		Path workflow = extension.root()
+				.resolve(".github/workflows/sonarcloud.yaml");
+		FilesSilent.writeString(workflow, """
+				jobs:
+				  sonarcloud:
+				    runs-on: ubuntu-latest
+				    steps:
+				    - name: Build
+				      run: ./mvnw verify
+				""");
+
+		new GitHubActionChore().doit(extension.choreContext());
+
+		assertThat(workflow).content().doesNotContain(SETUP_MAVEN_WRAPPER);
 	}
 
 	@Test
@@ -1550,7 +1637,7 @@ public class GitHubActionChoreTest {
 	/** The template's job as a repository without chorito's actions gets it. */
 	private String templateJobWithoutVersions(String job) {
 		var template = Template.mainWorkflow();
-		template.removeLocalActionsMissingFrom(extension.choreContext());
+		template.removeSetupMavenWrapperUnlessWrapped(extension.choreContext());
 		return removeVersions(
 				Yamls.asString(template.getJob(job).map(Node.class::cast))
 		);

@@ -367,4 +367,29 @@ public class CodeQlAnalysisChoreTest {
 		).doesNotContain("SKIP_GRAALVM_NATIVE_IMAGE_BUILD");
 	}
 
+	@Test
+	public void testJavaProjectWithWrapperSetsItUpBeforeAutobuild()
+			throws Exception {
+		FilesSilent.touch(extension.root().resolve("pom.xml"));
+		FilesSilent.touch(extension.root().resolve("mvnw"));
+		ChoreContext context = extension.choreContext()
+				.toBuilder()
+				.remotes(List.of("https://github.com/example/example"))
+				.gitHubRepositoryIsPublic(_ -> true)
+				.randomGenerator(new FakeRandomGenerator())
+				.build();
+
+		new CodeQlAnalysisChore().doit(context);
+
+		assertThat(
+				FilesSilent.readString(
+						context.resolve(
+								".github/workflows/codeql-analysis.yaml"
+						)
+				)
+		).containsPattern(
+				"(?s)uses: ArloL/setup-maven-wrapper@.*?name: Autobuild"
+		);
+	}
+
 }

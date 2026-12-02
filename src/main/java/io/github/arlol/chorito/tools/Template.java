@@ -121,6 +121,14 @@ public abstract class Template {
 				.getStepByName(WorkflowJobs.RELEASE, ATTEST_STEP);
 	}
 
+	/** The step that downloads the Maven wrapper distribution with retries. */
+	public static Optional<Node> setupMavenWrapperStep() {
+		return load("main.yaml").getStepUsing(
+				WorkflowJobs.LINUX,
+				GitHubActionsWorkflowFile.SETUP_MAVEN_WRAPPER
+		);
+	}
+
 	/**
 	 * The step that installs the JDK from {@code .tool-versions}, as chorito's
 	 * own deploy job runs it.
