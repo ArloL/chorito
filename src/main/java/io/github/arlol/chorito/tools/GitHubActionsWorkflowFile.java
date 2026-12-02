@@ -60,7 +60,7 @@ public class GitHubActionsWorkflowFile {
 	private static final Pattern USES_VERSION = Pattern
 			.compile("(?m)^([ \\t-]*uses:[^@\\n]*)@[^\\n]*");
 	private static final Pattern USES_PIN = Pattern.compile(
-			"(?m)^([ \\t-]*uses:[ \\t]*)([^@\\s]+)@([0-9a-f]+[ \\t]*#[ \\t]*(v?\\d+(?:\\.\\d+)*))[ \\t]*$"
+			"(?m)^([ \\t-]*uses:[ \\t]*)([^@\\s]+)@([0-9a-f]+[ \\t]*#[ \\t]*(v?\\d++(?:\\.\\d++)*+))[ \\t]*$"
 	);
 	/**
 	 * The pins Renovate's customManagers:githubActionsVersions preset updates:
