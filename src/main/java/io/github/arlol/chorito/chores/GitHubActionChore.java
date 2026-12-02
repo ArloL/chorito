@@ -320,6 +320,7 @@ public class GitHubActionChore implements Chore {
 						.orElse(randomDayOfMonth);
 				templateWorkflow.setOnScheduleCron(cron);
 				templateWorkflow.addTopLevelKeysFrom(choresWorkflow);
+				templateWorkflow.keepNewerPinsFrom(choresWorkflow);
 			} else {
 				choresWorkflow = templateWorkflow.copy();
 				templateWorkflow.setOnScheduleCron(randomDayOfMonth);
@@ -580,6 +581,7 @@ public class GitHubActionChore implements Chore {
 			template.setOnScheduleCron(randomDayOfMonth);
 		}
 		template.addTopLevelKeysFrom(existing);
+		template.keepNewerPinsFrom(existing);
 		if (existing.hasStepUsing(
 				WorkflowJobs.ZIZMOR,
 				Template.UPLOAD_SARIF_ACTION
