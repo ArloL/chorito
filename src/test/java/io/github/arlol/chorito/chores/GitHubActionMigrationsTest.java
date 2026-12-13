@@ -457,7 +457,7 @@ public class GitHubActionMigrationsTest {
 	private static final String MAVEN_CACHE = """
 			    - uses: actions/cache@abc # v6.1.0
 			      with:
-			        key: maven
+			        key: ${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('**/pom.xml') }}
 			        path: ~/.m2/repository
 			""";
 
@@ -535,6 +535,63 @@ public class GitHubActionMigrationsTest {
 
 		assertThat(main).content().isEqualTo(content);
 		assertThat(sonar).content().isEqualTo(content);
+	}
+
+	@Test
+	public void saveMavenCacheOnlyInBuildsNeedsTheLinuxBuildToSave() {
+		Path main = workflow("""
+				jobs:
+				  macos:
+				    steps:
+				%s""".formatted(MAVEN_CACHE));
+		String sonar = """
+				jobs:
+				  sonar:
+				    steps:
+				%s""".formatted(MAVEN_CACHE);
+		Path sonarPath = workflow("sonarcloud.yaml", sonar);
+
+		chore.saveMavenCacheOnlyInBuilds(extension.choreContext());
+
+		assertThat(sonarPath).content().isEqualTo(sonar);
+		assertThat(main).content().contains("actions/cache@");
+	}
+
+	@Test
+	public void saveMavenCacheOnlyInBuildsLeavesOtherCachesSaving() {
+		workflow("""
+				jobs:
+				  linux:
+				    steps:
+				%s""".formatted(MAVEN_CACHE));
+		String other = """
+				jobs:
+				  sonar:
+				    steps:
+				    - uses: actions/cache@abc # v6.1.0
+				      with:
+				        key: sonar-maven
+				        path: ~/.m2/repository
+				    - uses: actions/cache@abc # v6.1.0
+				      with:
+				        key: ${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('**/pom.xml') }}
+				        path: |
+				          ~/.m2/repository
+				          ~/.sonar/cache
+				  deploy:
+				    steps:
+				    - uses: actions/cache@abc # v6.1.0
+				      with:
+				        key: maven
+				        path: |
+				          ~/.m2/repository
+				          ~/.sonar/cache
+				""";
+		Path otherPath = workflow("sonarcloud.yaml", other);
+
+		chore.saveMavenCacheOnlyInBuilds(extension.choreContext());
+
+		assertThat(otherPath).content().isEqualTo(other);
 	}
 
 	private Path workflow(String content) {

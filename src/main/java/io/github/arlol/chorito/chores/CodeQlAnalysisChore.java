@@ -89,6 +89,10 @@ public class CodeQlAnalysisChore implements Chore {
 			template.removeEnv();
 		}
 
+		if (!GitHubActionChore.linuxBuildSavesMavenCache(context)) {
+			template.saveMavenCache(WorkflowJobs.ANALYZE);
+		}
+
 		// Only a repository with a native profile has anything to skip.
 		if (!JavaVersions.buildsOnGraalVm(context)) {
 			template.removeEnvFromMavenSteps(

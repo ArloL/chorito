@@ -59,6 +59,9 @@ public class GitHubActionsWorkflowFile {
 	public static final String SETUP_MAVEN_WRAPPER = "ArloL/setup-maven-wrapper";
 	private static final String CACHE_ACTION = "actions/cache";
 	private static final String CACHE_RESTORE_ACTION = "actions/cache/restore";
+	private static final String MAVEN_REPOSITORY = "~/.m2/repository";
+	/** The key every Maven cache step chorito hands out uses. */
+	public static final String MAVEN_CACHE_KEY = "${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('**/pom.xml') }}";
 	private static final Pattern USES_VERSION = Pattern
 			.compile("(?m)^([ \\t-]*uses:[^@\\n]*)@[^\\n]*");
 	private static final Pattern USES_PIN = Pattern.compile(
@@ -1081,50 +1084,75 @@ public class GitHubActionsWorkflowFile {
 		}
 	}
 
+	/** Whether {@code jobName} saves the shared Maven cache. */
 	public boolean savesMavenCache(String jobName) {
 		return steps(jobName).stream()
-				.anyMatch(step -> cachesMavenRepository(nodeAsMap(step)));
+				.anyMatch(
+						step -> sharesMavenCache(nodeAsMap(step), CACHE_ACTION)
+				);
 	}
 
+	/** Drops every step caching only the Maven repository, whatever its key. */
 	public void removeMavenCache(String jobName) {
-		removeSteps(jobName, step -> cachesMavenRepository(nodeAsMap(step)));
+		removeSteps(
+				jobName,
+				step -> uses(nodeAsMap(step), CACHE_ACTION)
+						&& cachesOnlyMavenRepository(nodeAsMap(step))
+		);
 	}
 
 	/**
-	 * Swaps {@code jobName}'s Maven cache step for
+	 * Swaps {@code jobName}'s shared Maven cache step for
 	 * {@code actions/cache/restore} at the same ref. {@code actions/cache}
 	 * saves only on a miss, so whichever job finishes first after a
 	 * {@code pom.xml} change would freeze the cache at what it alone
-	 * downloaded.
+	 * downloaded. A step with its own key or other paths keeps saving: nothing
+	 * else writes it.
 	 */
 	public void restoreMavenCacheOnly(String jobName) {
+		swapMavenCacheAction(jobName, CACHE_ACTION, CACHE_RESTORE_ACTION);
+	}
+
+	/** Reverts {@link #restoreMavenCacheOnly} on {@code jobName}. */
+	public void saveMavenCache(String jobName) {
+		swapMavenCacheAction(jobName, CACHE_RESTORE_ACTION, CACHE_ACTION);
+	}
+
+	private void swapMavenCacheAction(String jobName, String from, String to) {
 		for (Node step : steps(jobName)) {
 			var stepNode = nodeAsMap(step);
-			if (!cachesMavenRepository(stepNode)) {
+			if (!sharesMavenCache(stepNode, from)) {
 				continue;
 			}
 			var uses = (ScalarNode) getKeyAsNode(stepNode, "uses")
 					.orElseThrow();
-			var restore = newScalar(
-					uses.getValue()
-							.replaceFirst(
-									"^" + CACHE_ACTION + "@",
-									CACHE_RESTORE_ACTION + "@"
-							),
+			var swapped = newScalar(
+					to + uses.getValue().substring(from.length()),
 					uses.getScalarStyle()
 			);
-			restore.setInLineComments(uses.getInLineComments());
-			setKey(stepNode, "uses", restore);
+			swapped.setInLineComments(uses.getInLineComments());
+			setKey(stepNode, "uses", swapped);
 		}
 	}
 
-	private static boolean cachesMavenRepository(MappingNode step) {
-		return scalarValue(getKeyAsNode(step, "uses"))
-				.filter(uses -> uses.startsWith(CACHE_ACTION + "@"))
-				.isPresent()
-				&& scalarValue(getKeyAsNode(getKeyAsMap(step, WITH), "path"))
-						.filter(path -> path.contains(".m2/repository"))
+	private static boolean sharesMavenCache(MappingNode step, String action) {
+		return uses(step, action) && cachesOnlyMavenRepository(step)
+				&& scalarValue(getKeyAsNode(getKeyAsMap(step, WITH), "key"))
+						.filter(MAVEN_CACHE_KEY::equals)
 						.isPresent();
+	}
+
+	private static boolean cachesOnlyMavenRepository(MappingNode step) {
+		return scalarValue(getKeyAsNode(getKeyAsMap(step, WITH), "path"))
+				.map(String::strip)
+				.filter(MAVEN_REPOSITORY::equals)
+				.isPresent();
+	}
+
+	private static boolean uses(MappingNode step, String action) {
+		return scalarValue(getKeyAsNode(step, "uses"))
+				.filter(uses -> uses.startsWith(action + "@"))
+				.isPresent();
 	}
 
 	public void removeStepUsing(String jobName, String actionName) {

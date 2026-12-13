@@ -849,27 +849,16 @@ public class GitHubActionChore implements Chore {
 	}
 
 	/**
-	 * Only the main workflow's builds save the Maven cache, one per runner
-	 * type; other jobs restore it. The key is shared, and {@code actions/cache}
-	 * saves only on a miss, so otherwise the first job to finish after a
-	 * {@code pom.xml} change -- usually one that never ran Maven -- freezes it.
-	 * Deploy publishes with {@code packages: write} and restores nothing
-	 * another job could have poisoned. A repository whose builds save nothing
-	 * keeps its other jobs saving, or the cache would never be written.
+	 * Only the main workflow's builds save the shared Maven cache, one per
+	 * runner type; other jobs restore it. {@code actions/cache} saves only on a
+	 * miss, so otherwise the first job to finish after a {@code pom.xml} change
+	 * -- usually one that never ran Maven -- freezes it. Deploy publishes with
+	 * {@code packages: write} and restores nothing another job could have
+	 * poisoned.
 	 */
 	void saveMavenCacheOnlyInBuilds(ChoreContext context) {
 		Optional<Path> mainWorkflow = mainWorkflow(context);
-		boolean buildsSave = mainWorkflow
-				.map(
-						path -> new GitHubActionsWorkflowFile(
-								FilesSilent.readString(path)
-						)
-				)
-				.filter(
-						main -> WorkflowJobs.PLATFORMS.stream()
-								.anyMatch(main::savesMavenCache)
-				)
-				.isPresent();
+		boolean linuxSaves = linuxBuildSavesMavenCache(context);
 		DirectoryStreams.githubWorkflows(context).forEach(path -> {
 			var workflow = new GitHubActionsWorkflowFile(
 					FilesSilent.readString(path)
@@ -879,7 +868,7 @@ public class GitHubActionChore implements Chore {
 			for (String job : workflow.jobNames()) {
 				if (WorkflowJobs.DEPLOY.equals(job)) {
 					workflow.removeMavenCache(job);
-				} else if (buildsSave
+				} else if (linuxSaves
 						&& (!main || !WorkflowJobs.PLATFORMS.contains(job))) {
 					workflow.restoreMavenCacheOnly(job);
 				}
@@ -888,6 +877,22 @@ public class GitHubActionChore implements Chore {
 				FilesSilent.writeString(path, workflow.asString());
 			}
 		});
+	}
+
+	/**
+	 * Whether the main workflow's {@code linux} job saves the shared Maven
+	 * cache: the jobs outside the builds run on {@code ubuntu-latest} and
+	 * restore its key, so without it they have to save it themselves.
+	 */
+	static boolean linuxBuildSavesMavenCache(ChoreContext context) {
+		return mainWorkflow(context)
+				.map(
+						path -> new GitHubActionsWorkflowFile(
+								FilesSilent.readString(path)
+						)
+				)
+				.filter(main -> main.savesMavenCache(WorkflowJobs.LINUX))
+				.isPresent();
 	}
 
 	/**

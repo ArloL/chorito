@@ -15,6 +15,7 @@ import io.github.arlol.chorito.tools.ClassPathFiles;
 import io.github.arlol.chorito.tools.FakeRandomGenerator;
 import io.github.arlol.chorito.tools.FileSystemExtension;
 import io.github.arlol.chorito.tools.FilesSilent;
+import io.github.arlol.chorito.tools.Template;
 
 public class CodeQlAnalysisChoreTest {
 
@@ -163,6 +164,32 @@ public class CodeQlAnalysisChoreTest {
 										.readString("codeql/java-expected.yaml")
 						)
 				);
+	}
+
+	@Test
+	public void testJavaRestoresTheCacheTheLinuxBuildSaves() throws Exception {
+		FilesSilent.touch(extension.root().resolve("pom.xml"));
+		FilesSilent.writeString(
+				extension.root().resolve(".github/workflows/main.yaml"),
+				Template.mainWorkflow().asString()
+		);
+		ChoreContext context = extension.choreContext()
+				.toBuilder()
+				.remotes(List.of("https://github.com/example/example"))
+				.gitHubRepositoryIsPublic(_ -> true)
+				.randomGenerator(new FakeRandomGenerator())
+				.build();
+
+		new CodeQlAnalysisChore().doit(context);
+
+		assertThat(
+				FilesSilent.readString(
+						context.resolve(
+								".github/workflows/codeql-analysis.yaml"
+						)
+				)
+		).contains("uses: actions/cache/restore@")
+				.doesNotContain("uses: actions/cache@");
 	}
 
 	@Test
