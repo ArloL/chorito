@@ -35,4 +35,5 @@ jobs:
         # renovate: datasource=npm depName=renovate
         RENOVATE_VERSION: 45.15.6
       run: |
-        npx --yes --package "renovate@${RENOVATE_VERSION}" -- renovate-config-validator --strict renovate.json5
+        npm install --global --ignore-scripts "renovate@${RENOVATE_VERSION}"
+        renovate-config-validator --strict renovate.json5
