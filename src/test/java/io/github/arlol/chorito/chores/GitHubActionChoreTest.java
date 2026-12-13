@@ -495,6 +495,150 @@ public class GitHubActionChoreTest {
 		assertThat(workflow).content().isEqualTo(bumped);
 	}
 
+	private Path checkRenovateYaml() {
+		return extension.root()
+				.resolve(".github/workflows/check-renovate.yaml");
+	}
+
+	private ChoreContext githubContext() {
+		return extension.choreContext()
+				.toBuilder()
+				.remotes(List.of("https://github.com/example/example"))
+				.randomGenerator(new FakeRandomGenerator())
+				.build();
+	}
+
+	@Test
+	void shouldCreateCheckRenovateWorkflow() throws Exception {
+		new GitHubActionChore().doit(githubContext());
+
+		assertThat(checkRenovateYaml()).content().contains("""
+				    paths:
+				    - renovate.json5
+				""", "renovate-config-validator --strict renovate.json5");
+	}
+
+	@Test
+	void shouldNotCreateCheckRenovateWorkflowOutsideGitHub() throws Exception {
+		FilesSilent.writeString(
+				extension.root().resolve("renovate.json5"),
+				"{}\n"
+		);
+		ChoreContext context = extension.choreContext()
+				.toBuilder()
+				.remotes(List.of("https://gitlab.com/example/example"))
+				.randomGenerator(new FakeRandomGenerator())
+				.build();
+
+		new GitHubActionChore().doit(context);
+
+		assertThat(checkRenovateYaml()).doesNotExist();
+	}
+
+	@Test
+	void shouldCreateCheckRenovateWorkflowForAMasterRepository()
+			throws Exception {
+		ChoreContext context = githubContext().toBuilder()
+				.branches(List.of("master"))
+				.build();
+
+		new GitHubActionChore().doit(context);
+
+		assertThat(checkRenovateYaml()).content()
+				.contains("    - master\n")
+				.doesNotContain("- main");
+	}
+
+	@Test
+	void checkRenovateWorkflowShouldKeepNewerVersions() throws Exception {
+		new GitHubActionChore().doit(githubContext());
+		String bumped = FilesSilent.readString(checkRenovateYaml())
+				.replaceFirst(
+						"RENOVATE_VERSION: \\S+",
+						"RENOVATE_VERSION: 99.0.0"
+				)
+				.replaceFirst(
+						"actions/setup-node@\\S+ # \\S+",
+						"actions/setup-node@0000000000000000000000000000000000000000 # v99.0.0"
+				);
+		FilesSilent.writeString(checkRenovateYaml(), bumped);
+
+		new GitHubActionChore().doit(githubContext());
+
+		assertThat(checkRenovateYaml()).content().isEqualTo(bumped);
+	}
+
+	@Test
+	void checkRenovateWorkflowShouldKeepTheRepositorysTriggers()
+			throws Exception {
+		new GitHubActionChore().doit(githubContext());
+		String adapted = FilesSilent.readString(checkRenovateYaml())
+				.replace(
+						"    - renovate.json5\n",
+						"    - renovate.json5\n    - .github/renovate/**\n"
+				)
+				.replace("timeout-minutes: 10", "timeout-minutes: 99");
+		FilesSilent.writeString(checkRenovateYaml(), adapted);
+
+		new GitHubActionChore().doit(githubContext());
+
+		assertThat(checkRenovateYaml()).content()
+				.contains("- .github/renovate/**")
+				.contains("timeout-minutes: 10");
+	}
+
+	private Path checkDependabotYaml() {
+		return extension.root()
+				.resolve(".github/workflows/check-dependabot.yaml");
+	}
+
+	private void writeDependabotYml() {
+		FilesSilent.writeString(
+				extension.root().resolve(".github/dependabot.yml"),
+				"version: 2\n"
+		);
+	}
+
+	@Test
+	void shouldCreateCheckDependabotWorkflow() throws Exception {
+		writeDependabotYml();
+
+		new GitHubActionChore().doit(githubContext());
+
+		assertThat(checkDependabotYaml()).content()
+				.contains(
+						"""
+								    paths:
+								    - .github/dependabot.yml
+								""",
+						"--builtin-schema vendor.dependabot .github/dependabot.yml"
+				);
+	}
+
+	@Test
+	void shouldNotCreateCheckDependabotWorkflowWithoutConfig()
+			throws Exception {
+		new GitHubActionChore().doit(githubContext());
+
+		assertThat(checkDependabotYaml()).doesNotExist();
+	}
+
+	@Test
+	void checkDependabotWorkflowShouldKeepNewerVersions() throws Exception {
+		writeDependabotYml();
+		new GitHubActionChore().doit(githubContext());
+		String bumped = FilesSilent.readString(checkDependabotYaml())
+				.replaceFirst(
+						"CHECK_JSONSCHEMA_VERSION: \\S+",
+						"CHECK_JSONSCHEMA_VERSION: 99.0.0"
+				);
+		FilesSilent.writeString(checkDependabotYaml(), bumped);
+
+		new GitHubActionChore().doit(githubContext());
+
+		assertThat(checkDependabotYaml()).content().isEqualTo(bumped);
+	}
+
 	/**
 	 * check-actions.yaml is shipped as written, and it says main because
 	 * chorito does. A repository on master needs the name swapped or it

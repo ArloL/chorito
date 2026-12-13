@@ -1,0 +1,38 @@
+name: Check Renovate config
+
+on:
+  push:
+    branches:
+    - main
+    paths:
+    - renovate.json5
+    - .github/workflows/check-renovate.yaml
+  pull_request:
+    branches:
+    - main
+    paths:
+    - renovate.json5
+    - .github/workflows/check-renovate.yaml
+  workflow_dispatch:
+permissions: {}
+
+jobs:
+  renovate-config-validator:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: lts/*
+        package-manager-cache: false
+    - name: run renovate-config-validator
+      env:
+        # renovate: datasource=npm depName=renovate
+        RENOVATE_VERSION: 45.15.6
+      run: |
+        npx --yes --package "renovate@${RENOVATE_VERSION}" -- renovate-config-validator --strict renovate.json5

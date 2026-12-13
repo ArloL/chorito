@@ -25,6 +25,8 @@ public class TemplateTest {
 					Template::mainWorkflow,
 					Template::choresWorkflow,
 					Template::checkActionsWorkflow,
+					Template::checkRenovateWorkflow,
+					Template::checkDependabotWorkflow,
 					Template::codeQlAnalysisWorkflow
 			);
 
