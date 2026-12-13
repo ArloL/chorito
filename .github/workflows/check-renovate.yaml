@@ -18,7 +18,9 @@ permissions: {}
 
 jobs:
   renovate-config-validator:
-    runs-on: ubuntu-slim
+    # Renovate's image has its dependencies locked in; ubuntu-slim has no
+    # Docker.
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
@@ -26,14 +28,9 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-      with:
-        node-version: lts/*
-        package-manager-cache: false
     - name: run renovate-config-validator
       env:
-        # renovate: datasource=npm depName=renovate
+        # renovate: datasource=docker depName=ghcr.io/renovatebot/renovate
         RENOVATE_VERSION: 45.15.6
       run: |
-        npm install --global --ignore-scripts "renovate@${RENOVATE_VERSION}"
-        renovate-config-validator --strict renovate.json5
+        docker run --rm --volume "${PWD}:/usr/src/app:ro" "ghcr.io/renovatebot/renovate:${RENOVATE_VERSION}" renovate-config-validator --strict renovate.json5
