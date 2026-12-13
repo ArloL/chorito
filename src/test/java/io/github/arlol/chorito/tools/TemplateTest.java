@@ -56,8 +56,13 @@ public class TemplateTest {
 
 	@Test
 	public void mavenCacheStepCachesTheMavenRepository() {
-		assertThat(Yamls.asString(Template.mavenCacheStep()))
-				.contains("actions/cache@", "~/.m2/repository");
+		assertThat(Yamls.asString(Template.mavenCacheStep())).contains(
+				"actions/cache@",
+				"~/.m2/repository",
+				GitHubActionsWorkflowFile.MAVEN_CACHE_KEY
+		);
+		assertThat(Template.mainWorkflow().savesMavenCache(WorkflowJobs.LINUX))
+				.isTrue();
 	}
 
 	@Test
