@@ -77,6 +77,11 @@ public class GitHubActionChore implements Chore {
 					"it copies the version job from chorito's own main.yaml, whose ref condition names chorito's branch, and only narrowing afterwards points that copy at the branch the repository really has"
 			),
 			new Ordering(
+					"useMiseForSetupJava",
+					"saveMavenCacheOnlyInBuilds",
+					"it hands every job that cached Maven through setup-java the saving cache step"
+			),
+			new Ordering(
 					"updateTriggers",
 					"removeDeadDependabotCondition",
 					"the dependabot exclusion stays live until push is filtered to one branch, and this is the migration that filters it"
@@ -149,6 +154,10 @@ public class GitHubActionChore implements Chore {
 						this::migrateNcipoploReleaseAction
 				),
 				new Migration("useMiseForSetupJava", this::useMiseForSetupJava),
+				new Migration(
+						"saveMavenCacheOnlyInBuilds",
+						this::saveMavenCacheOnlyInBuilds
+				),
 				new Migration(
 						"skipNativeOutsidePlatformJobs",
 						this::skipNativeOutsidePlatformJobs
@@ -836,6 +845,48 @@ public class GitHubActionChore implements Chore {
 		GitHubActionsWorkflowFile.updateEach(context, workflow -> {
 			workflow.replaceSetupJavaWithMise(miseStep, mavenCacheStep);
 			workflow.singleToDoubleQuote();
+		});
+	}
+
+	/**
+	 * Only the main workflow's builds save the Maven cache, one per runner
+	 * type; other jobs restore it. The key is shared, and {@code actions/cache}
+	 * saves only on a miss, so otherwise the first job to finish after a
+	 * {@code pom.xml} change -- usually one that never ran Maven -- freezes it.
+	 * Deploy publishes with {@code packages: write} and restores nothing
+	 * another job could have poisoned. A repository whose builds save nothing
+	 * keeps its other jobs saving, or the cache would never be written.
+	 */
+	void saveMavenCacheOnlyInBuilds(ChoreContext context) {
+		Optional<Path> mainWorkflow = mainWorkflow(context);
+		boolean buildsSave = mainWorkflow
+				.map(
+						path -> new GitHubActionsWorkflowFile(
+								FilesSilent.readString(path)
+						)
+				)
+				.filter(
+						main -> WorkflowJobs.PLATFORMS.stream()
+								.anyMatch(main::savesMavenCache)
+				)
+				.isPresent();
+		DirectoryStreams.githubWorkflows(context).forEach(path -> {
+			var workflow = new GitHubActionsWorkflowFile(
+					FilesSilent.readString(path)
+			);
+			String before = workflow.asString();
+			boolean main = mainWorkflow.equals(Optional.of(path));
+			for (String job : workflow.jobNames()) {
+				if (WorkflowJobs.DEPLOY.equals(job)) {
+					workflow.removeMavenCache(job);
+				} else if (buildsSave
+						&& (!main || !WorkflowJobs.PLATFORMS.contains(job))) {
+					workflow.restoreMavenCacheOnly(job);
+				}
+			}
+			if (!workflow.asString().equals(before)) {
+				FilesSilent.writeString(path, workflow.asString());
+			}
 		});
 	}
 

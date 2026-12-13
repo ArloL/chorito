@@ -57,7 +57,23 @@ public class TemplateTest {
 	@Test
 	public void mavenCacheStepCachesTheMavenRepository() {
 		assertThat(Yamls.asString(Template.mavenCacheStep()))
-				.contains("~/.m2/repository");
+				.contains("actions/cache@", "~/.m2/repository");
+	}
+
+	@Test
+	public void deployRestoresNoCache() {
+		assertThat(
+				Template.mainWorkflow()
+						.hasStepUsing(WorkflowJobs.DEPLOY, "actions/cache")
+		).isFalse();
+	}
+
+	@Test
+	public void codeQlRestoresTheMavenCacheOnlyForJava() {
+		var analyze = Template.codeQlAnalysisWorkflow()
+				.getStepUsing(WorkflowJobs.ANALYZE, "actions/cache/restore");
+		assertThat(Yamls.asString(analyze))
+				.contains("if: matrix.language == 'java-kotlin'");
 	}
 
 	@Test

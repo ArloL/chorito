@@ -243,11 +243,6 @@ jobs:
       with:
         cache: false
         version: ${{ env.MISE_VERSION }}
-    - uses: actions/cache@v4.0.0
-      with:
-        key: ${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('**/pom.xml') }}
-        path: ~/.m2/repository
-        restore-keys: ${{ runner.os }}-${{ runner.arch }}-maven-
     - name: Publish to GitHub Packages Apache Maven
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

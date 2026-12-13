@@ -454,6 +454,89 @@ public class GitHubActionMigrationsTest {
 				.build();
 	}
 
+	private static final String MAVEN_CACHE = """
+			    - uses: actions/cache@abc # v6.1.0
+			      with:
+			        key: maven
+			        path: ~/.m2/repository
+			""";
+
+	@Test
+	public void saveMavenCacheOnlyInBuildsKeepsSavingInThePlatforms() {
+		Path main = workflow("""
+				jobs:
+				  linux:
+				    steps:
+				%s  sonar:
+				    steps:
+				%s  deploy:
+				    steps:
+				%s    - run: ./mvnw deploy
+				""".formatted(MAVEN_CACHE, MAVEN_CACHE, MAVEN_CACHE));
+		Path codeql = workflow("codeql-analysis.yaml", """
+				jobs:
+				  linux:
+				    steps:
+				%s    - uses: actions/cache@abc # v6.1.0
+				      with:
+				        path: ~/.sonar/cache
+				""".formatted(MAVEN_CACHE));
+
+		chore.saveMavenCacheOnlyInBuilds(extension.choreContext());
+
+		assertThat(main).content()
+				.isEqualTo(
+						"""
+								jobs:
+								  linux:
+								    steps:
+								%s  sonar:
+								    steps:
+								%s  deploy:
+								    steps:
+								    - run: ./mvnw deploy
+								""".formatted(
+								MAVEN_CACHE,
+								MAVEN_CACHE.replace(
+										"actions/cache@",
+										"actions/cache/restore@"
+								)
+						)
+				);
+		assertThat(codeql).content()
+				.isEqualTo(
+						"""
+								jobs:
+								  linux:
+								    steps:
+								%s    - uses: actions/cache@abc # v6.1.0
+								      with:
+								        path: ~/.sonar/cache
+								""".formatted(
+								MAVEN_CACHE.replace(
+										"actions/cache@",
+										"actions/cache/restore@"
+								)
+						)
+				);
+	}
+
+	@Test
+	public void saveMavenCacheOnlyInBuildsKeepsSavingWithoutSavingBuilds() {
+		String content = """
+				jobs:
+				  build:
+				    steps:
+				%s""".formatted(MAVEN_CACHE);
+		Path main = workflow(content);
+		Path sonar = workflow("sonarcloud.yaml", content);
+
+		chore.saveMavenCacheOnlyInBuilds(extension.choreContext());
+
+		assertThat(main).content().isEqualTo(content);
+		assertThat(sonar).content().isEqualTo(content);
+	}
+
 	private Path workflow(String content) {
 		return workflow("main.yaml", content);
 	}

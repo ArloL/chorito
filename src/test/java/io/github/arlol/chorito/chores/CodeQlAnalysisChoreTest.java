@@ -413,7 +413,7 @@ public class CodeQlAnalysisChoreTest {
 
 		assertThat(FilesSilent.readString(workflow))
 				.contains("github/codeql-action/init@abc123 # v999.0.0")
-				.doesNotContain("github/codeql-action/analyze@abc123");
+				.contains("github/codeql-action/analyze@abc123 # v999.0.0");
 	}
 
 }

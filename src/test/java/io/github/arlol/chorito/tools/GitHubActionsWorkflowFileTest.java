@@ -801,6 +801,25 @@ public class GitHubActionsWorkflowFileTest {
 	}
 
 	@Test
+	public void keepNewerPinsFromTreatsASubActionAsItsRepository() {
+		var template = new GitHubActionsWorkflowFile("""
+				jobs:
+				  analyze:
+				    steps:
+				    - uses: actions/cache/restore@aaa # v6.1.0
+				""");
+		template.keepNewerPinsFrom(new GitHubActionsWorkflowFile("""
+				jobs:
+				  analyze:
+				    steps:
+				    - uses: actions/cache@bbb # v6.2.0
+				"""));
+
+		assertThat(template.asString())
+				.contains("actions/cache/restore@bbb # v6.2.0");
+	}
+
+	@Test
 	public void keepNewerPinsFromKeepsOnlyCommentedPins() {
 		var template = new GitHubActionsWorkflowFile("""
 				jobs:

@@ -137,10 +137,13 @@ public abstract class Template {
 		return load("main.yaml").getStepUsing(WorkflowJobs.DEPLOY, MISE_ACTION);
 	}
 
-	/** The step that caches the Maven repository, as the deploy job runs it. */
+	/**
+	 * The step that caches the Maven repository, as the linux build runs it.
+	 * Not deploy's: a job publishing with {@code packages: write} restores no
+	 * cache another job could have poisoned.
+	 */
 	public static Optional<Node> mavenCacheStep() {
-		return load("main.yaml")
-				.getStepUsing(WorkflowJobs.DEPLOY, CACHE_ACTION);
+		return load("main.yaml").getStepUsing(WorkflowJobs.LINUX, CACHE_ACTION);
 	}
 
 	/** The settings file chorito's own deploy job passes to Maven. */
