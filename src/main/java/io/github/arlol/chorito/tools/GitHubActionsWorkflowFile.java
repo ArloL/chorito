@@ -57,6 +57,8 @@ public class GitHubActionsWorkflowFile {
 	private static final String ENV = "env";
 	private static final String WITH = "with";
 	public static final String SETUP_MAVEN_WRAPPER = "ArloL/setup-maven-wrapper";
+	private static final String CACHE_ACTION = "actions/cache";
+	private static final String CACHE_RESTORE_ACTION = "actions/cache/restore";
 	private static final Pattern USES_VERSION = Pattern
 			.compile("(?m)^([ \\t-]*uses:[^@\\n]*)@[^\\n]*");
 	private static final Pattern USES_PIN = Pattern.compile(
@@ -123,20 +125,21 @@ public class GitHubActionsWorkflowFile {
 	/**
 	 * Takes every action pin {@code existing} holds at a newer version, so a
 	 * template older than the repository's Renovate updates does not set it
-	 * back.
+	 * back. Keyed by repository, so {@code actions/cache/restore} takes the pin
+	 * of {@code actions/cache}: one release ships both.
 	 */
 	public void keepNewerPinsFrom(GitHubActionsWorkflowFile existing) {
 		Map<String, String> newest = new HashMap<>();
 		Matcher pins = USES_PIN.matcher(existing.asString());
 		while (pins.find()) {
 			newest.merge(
-					pins.group(2),
+					actionRepository(pins.group(2)),
 					pins.group(3),
 					(a, b) -> isNewer(b, a) ? b : a
 			);
 		}
 		String kept = USES_PIN.matcher(asString()).replaceAll(pin -> {
-			String theirs = newest.get(pin.group(2));
+			String theirs = newest.get(actionRepository(pin.group(2)));
 			String ref = theirs != null && isNewer(theirs, pin.group(3))
 					? theirs
 					: pin.group(3);
@@ -144,6 +147,11 @@ public class GitHubActionsWorkflowFile {
 					.quoteReplacement(pin.group(1) + pin.group(2) + "@" + ref);
 		});
 		root = Yamls.load(kept);
+	}
+
+	private static String actionRepository(String action) {
+		String[] parts = action.split("/", 3);
+		return parts.length < 2 ? action : parts[0] + "/" + parts[1];
 	}
 
 	private static boolean isNewer(String pin, String than) {
@@ -1071,6 +1079,52 @@ public class GitHubActionsWorkflowFile {
 				}
 			}
 		}
+	}
+
+	public boolean savesMavenCache(String jobName) {
+		return steps(jobName).stream()
+				.anyMatch(step -> cachesMavenRepository(nodeAsMap(step)));
+	}
+
+	public void removeMavenCache(String jobName) {
+		removeSteps(jobName, step -> cachesMavenRepository(nodeAsMap(step)));
+	}
+
+	/**
+	 * Swaps {@code jobName}'s Maven cache step for
+	 * {@code actions/cache/restore} at the same ref. {@code actions/cache}
+	 * saves only on a miss, so whichever job finishes first after a
+	 * {@code pom.xml} change would freeze the cache at what it alone
+	 * downloaded.
+	 */
+	public void restoreMavenCacheOnly(String jobName) {
+		for (Node step : steps(jobName)) {
+			var stepNode = nodeAsMap(step);
+			if (!cachesMavenRepository(stepNode)) {
+				continue;
+			}
+			var uses = (ScalarNode) getKeyAsNode(stepNode, "uses")
+					.orElseThrow();
+			var restore = newScalar(
+					uses.getValue()
+							.replaceFirst(
+									"^" + CACHE_ACTION + "@",
+									CACHE_RESTORE_ACTION + "@"
+							),
+					uses.getScalarStyle()
+			);
+			restore.setInLineComments(uses.getInLineComments());
+			setKey(stepNode, "uses", restore);
+		}
+	}
+
+	private static boolean cachesMavenRepository(MappingNode step) {
+		return scalarValue(getKeyAsNode(step, "uses"))
+				.filter(uses -> uses.startsWith(CACHE_ACTION + "@"))
+				.isPresent()
+				&& scalarValue(getKeyAsNode(getKeyAsMap(step, WITH), "path"))
+						.filter(path -> path.contains(".m2/repository"))
+						.isPresent();
 	}
 
 	public void removeStepUsing(String jobName, String actionName) {
