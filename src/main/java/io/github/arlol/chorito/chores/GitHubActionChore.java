@@ -136,6 +136,14 @@ public class GitHubActionChore implements Chore {
 						this::addCheckActionWorkflow
 				),
 				new Migration(
+						"addCheckRenovateWorkflow",
+						this::addCheckRenovateWorkflow
+				),
+				new Migration(
+						"addCheckDependabotWorkflow",
+						this::addCheckDependabotWorkflow
+				),
+				new Migration(
 						"actionsCheckoutWithPersistCredentials",
 						this::actionsCheckoutWithPersistCredentials
 				),
@@ -567,6 +575,76 @@ public class GitHubActionChore implements Chore {
 				);
 			}
 		}
+	}
+
+	/**
+	 * Renovate reports a config it cannot read only after the merge, in an
+	 * issue, and stops updating until someone fixes it. This workflow fails the
+	 * pull request instead.
+	 * <p>
+	 * A GitHub repository gets it even before it has a config, because
+	 * {@link RenovateChore} runs later and writes one.
+	 */
+	void addCheckRenovateWorkflow(ChoreContext context) {
+		boolean onGitHub = context.remotes()
+				.stream()
+				.anyMatch(s -> s.startsWith("https://github.com"));
+		boolean hasConfig = FilesSilent
+				.exists(context.resolve("renovate.json5"))
+				|| FilesSilent.exists(context.resolve("renovate.json"));
+		boolean hasWorkflows = context.textFiles()
+				.stream()
+				.map(MyPaths::getParent)
+				.anyMatch(path -> path.endsWith(".github"));
+		if (!onGitHub && !(hasConfig && hasWorkflows)) {
+			return;
+		}
+		syncConfigCheckWorkflow(
+				context,
+				"check-renovate.yaml",
+				Template.checkRenovateWorkflow()
+		);
+	}
+
+	/**
+	 * GitHub reports a dependabot.yml it cannot read only after the merge, in
+	 * the Dependabot tab, and updates stop. {@link DependabotChore} runs
+	 * earlier and writes the file wherever it is wanted.
+	 */
+	void addCheckDependabotWorkflow(ChoreContext context) {
+		if (!FilesSilent.exists(context.resolve(".github/dependabot.yml"))) {
+			return;
+		}
+		syncConfigCheckWorkflow(
+				context,
+				"check-dependabot.yaml",
+				Template.checkDependabotWorkflow()
+		);
+	}
+
+	/**
+	 * The triggers are the repository's to decide, and newer action pins
+	 * survive the template.
+	 */
+	private static void syncConfigCheckWorkflow(
+			ChoreContext context,
+			String fileName,
+			GitHubActionsWorkflowFile template
+	) {
+		Path yaml = context.resolve(".github/workflows").resolve(fileName);
+		context.mainBranch().ifPresent(template::renameOnBranches);
+		if (FilesSilent.exists(yaml)) {
+			var existing = new GitHubActionsWorkflowFile(
+					FilesSilent.readString(yaml)
+			);
+			template.copyTriggersFrom(existing);
+			template.keepNewerPinsFrom(existing);
+			if (template.asStringWithoutVersions()
+					.equals(existing.asStringWithoutVersions())) {
+				return;
+			}
+		}
+		FilesSilent.writeString(yaml, template.asString());
 	}
 
 	/**

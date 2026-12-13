@@ -103,6 +103,14 @@ public abstract class Template {
 				.getJob(WorkflowJobs.ZIZMOR);
 	}
 
+	public static GitHubActionsWorkflowFile checkRenovateWorkflow() {
+		return generalise(load("check-renovate.yaml"));
+	}
+
+	public static GitHubActionsWorkflowFile checkDependabotWorkflow() {
+		return generalise(load("check-dependabot.yaml"));
+	}
+
 	public static GitHubActionsWorkflowFile codeQlAnalysisWorkflow() {
 		return generalise(load("codeql-analysis.yaml"));
 	}
