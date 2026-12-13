@@ -515,7 +515,7 @@ public class GitHubActionChoreTest {
 		assertThat(checkRenovateYaml()).content().contains("""
 				    paths:
 				    - renovate.json5
-				""", "renovate-config-validator --strict renovate.json5");
+				""", "renovate-config-validator --strict\n");
 	}
 
 	@Test
