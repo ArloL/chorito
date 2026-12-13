@@ -558,8 +558,8 @@ public class GitHubActionChoreTest {
 						"RENOVATE_VERSION: 99.0.0"
 				)
 				.replaceFirst(
-						"actions/setup-node@\\S+ # \\S+",
-						"actions/setup-node@0000000000000000000000000000000000000000 # v99.0.0"
+						"actions/checkout@\\S+ # \\S+",
+						"actions/checkout@0000000000000000000000000000000000000000 # v99.0.0"
 				);
 		FilesSilent.writeString(checkRenovateYaml(), bumped);
 
