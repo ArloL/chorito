@@ -2,7 +2,9 @@ package io.github.arlol.chorito.chores;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -86,6 +88,30 @@ public class Ec4jChoreTest {
 		assertThat(xml).content()
 				.isEqualTo("<project>\n\t<name>nested</name>\n</project>\n");
 		assertThat(text).content().isEqualTo(spaceIndented);
+	}
+
+	/**
+	 * A PDF whose first NUL lies past git's 8000-byte window used to be linted
+	 * as UTF-8 and written back with every invalid byte replaced by U+FFFD.
+	 */
+	@Test
+	public void leavesBinaryWithoutEarlyNulUntouched() throws Exception {
+		FilesSilent.writeString(
+				extension.root().resolve(".editorconfig"),
+				DEFAULT_EDITORCONFIG
+		);
+		byte[] bytes = new byte[10_000];
+		Arrays.fill(bytes, (byte) 'a');
+		byte[] header = "%PDF-1.5\r\n%\u00bf\u00f7\u00a2\u00fe\r\n"
+				.getBytes(StandardCharsets.ISO_8859_1);
+		System.arraycopy(header, 0, bytes, 0, header.length);
+		bytes[9_000] = 0;
+		Path pdf = extension.root().resolve("manual.pdf");
+		FilesSilent.write(pdf, bytes);
+
+		new Ec4jChore().doit(extension.choreContext());
+
+		assertThat(pdf).binaryContent().isEqualTo(bytes);
 	}
 
 }
