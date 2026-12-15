@@ -17,10 +17,20 @@ public class GitAttributesChore implements Chore {
 			*.sh     text      eol=lf
 			""";
 
+	// git's diff checks only the first 8000 bytes for a NUL, which a PDF's
+	// text header passes
+	private static final String PDF = """
+			*.pdf    binary
+			""";
+
 	@Override
 	public ChoreContext doit(ChoreContext context) {
 		Path path = context.resolve(".gitattributes");
-		ExistingFileUpdater.update(path, GITATTRIBUTES);
+		boolean hasPdf = context.files()
+				.stream()
+				.anyMatch(file -> file.toString().endsWith(".pdf"));
+		ExistingFileUpdater
+				.update(path, hasPdf ? GITATTRIBUTES + PDF : GITATTRIBUTES);
 		return context.refresh();
 	}
 

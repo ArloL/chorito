@@ -102,4 +102,25 @@ public class GitAttributesChoreTest {
 				.isEqualTo(DEFAULT_GITATTRIBUTES);
 	}
 
+	@Test
+	public void testMarksPdfBinaryWhenOneExists() {
+		FilesSilent.touch(extension.root().resolve("docs/manual.pdf"));
+		doit();
+		assertThat(extension.root().resolve(".gitattributes")).content()
+				.isEqualTo(
+						"""
+								# See https://git-scm.com/docs/gitattributes for more about gitattributes files.
+
+								*        text=auto eol=lf
+								*.bat    text      eol=crlf
+								*.cmd    text      eol=crlf
+								*.ps1    text      eol=crlf
+								*.sh     text      eol=lf
+								*.pdf    binary
+
+								# Add custom entries after this line to be preserved during automated updates
+								"""
+				);
+	}
+
 }
