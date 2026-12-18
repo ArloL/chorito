@@ -199,6 +199,26 @@ public class RenovateChoreTest {
 	}
 
 	@Test
+	public void testCompletesRenovatesOnboardingConfig() throws Exception {
+		FilesSilent.writeString(
+				extension.root().resolve("renovate.json"),
+				"""
+						{
+						  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+						  "extends": [
+						    "config:recommended"
+						  ]
+						}
+						"""
+		);
+
+		new RenovateChore().doit(githubContext());
+
+		assertThat(extension.root().resolve("renovate.json5")).content()
+				.isEqualTo(HEAD + COMMON_TAIL);
+	}
+
+	@Test
 	public void testWidensTheMonthlyWindow() throws Exception {
 		Path renovateJson5 = extension.root().resolve("renovate.json5");
 		FilesSilent.writeString(renovateJson5, """
@@ -250,6 +270,18 @@ public class RenovateChoreTest {
 						  "minimumReleaseAge": "7 days",
 						  "prConcurrentLimit": 10,
 						  "prHourlyLimit": 5,
+						  "schedule": [
+						    "* * 20-23 * *",
+						  ],
+						  "vulnerabilityAlerts": {
+						    "addLabels": [
+						      "security",
+						    ],
+						    "minimumReleaseAge": "0 days",
+						    "schedule": [
+						      "at any time",
+						    ],
+						  },
 						}
 						"""
 		);
@@ -273,6 +305,18 @@ public class RenovateChoreTest {
 								    "minimumReleaseAge": "7 days",
 								    "prConcurrentLimit": 10,
 								    "prHourlyLimit": 5,
+								    "schedule": [
+								        "* * 20-23 * *",
+								    ],
+								    "vulnerabilityAlerts": {
+								        "addLabels": [
+								            "security",
+								        ],
+								        "minimumReleaseAge": "0 days",
+								        "schedule": [
+								            "at any time",
+								        ],
+								    },
 								}
 								"""
 				);
@@ -294,6 +338,9 @@ public class RenovateChoreTest {
 						  "minimumReleaseAge": "7 days",
 						  "prConcurrentLimit": 10,
 						  "prHourlyLimit": 5,
+						  "schedule": [
+						    "* * 20-23 * *",
+						  ],
 						  "vulnerabilityAlerts": {
 						    "schedule": ["at any time"],
 						    "minimumReleaseAge": "0 days"
@@ -321,6 +368,9 @@ public class RenovateChoreTest {
 								    "minimumReleaseAge": "7 days",
 								    "prConcurrentLimit": 10,
 								    "prHourlyLimit": 5,
+								    "schedule": [
+								        "* * 20-23 * *",
+								    ],
 								    "vulnerabilityAlerts": {
 								        "addLabels": [
 								            "security",
@@ -388,6 +438,18 @@ public class RenovateChoreTest {
 				    "minimumReleaseAge": "7 days",
 				    "prConcurrentLimit": 10,
 				    "prHourlyLimit": 5,
+				    "schedule": [
+				        "* * 20-23 * *",
+				    ],
+				    "vulnerabilityAlerts": {
+				        "addLabels": [
+				            "security",
+				        ],
+				        "minimumReleaseAge": "0 days",
+				        "schedule": [
+				            "at any time",
+				        ],
+				    },
 				}
 				""";
 		FilesSilent.writeString(renovateJson5, content);
@@ -412,6 +474,9 @@ public class RenovateChoreTest {
 				    "minimumReleaseAge": "7 days",
 				    "prConcurrentLimit": 10,
 				    "prHourlyLimit": 5,
+				    "schedule": [
+				        "* * 20-23 * *",
+				    ],
 				    "vulnerabilityAlerts": {
 				        "addLabels": [
 				            "security",
@@ -448,6 +513,18 @@ public class RenovateChoreTest {
 				    "minimumReleaseAge": "7 days",
 				    "prConcurrentLimit": 10,
 				    "prHourlyLimit": 5,
+				    "schedule": [
+				        "* * 20-23 * *",
+				    ],
+				    "vulnerabilityAlerts": {
+				        "addLabels": [
+				            "security",
+				        ],
+				        "minimumReleaseAge": "0 days",
+				        "schedule": [
+				            "at any time",
+				        ],
+				    },
 				}
 				""";
 		FilesSilent.writeString(renovateJson5, content);
@@ -472,6 +549,18 @@ public class RenovateChoreTest {
 				    ],
 				    "prConcurrentLimit": 10,
 				    "prHourlyLimit": 5,
+				    "schedule": [
+				        "* * 20-23 * *",
+				    ],
+				    "vulnerabilityAlerts": {
+				        "addLabels": [
+				            "security",
+				        ],
+				        "minimumReleaseAge": "0 days",
+				        "schedule": [
+				            "at any time",
+				        ],
+				    },
 				}
 				""";
 		FilesSilent.writeString(renovateJson5, content);
@@ -497,6 +586,18 @@ public class RenovateChoreTest {
 				    "minimumReleaseAge": "4 days",
 				    "prConcurrentLimit": 10,
 				    "prHourlyLimit": 5,
+				    "schedule": [
+				        "* * 20-23 * *",
+				    ],
+				    "vulnerabilityAlerts": {
+				        "addLabels": [
+				            "security",
+				        ],
+				        "minimumReleaseAge": "0 days",
+				        "schedule": [
+				            "at any time",
+				        ],
+				    },
 				}
 				""");
 
@@ -514,6 +615,18 @@ public class RenovateChoreTest {
 				    "minimumReleaseAge": "7 days",
 				    "prConcurrentLimit": 10,
 				    "prHourlyLimit": 5,
+				    "schedule": [
+				        "* * 20-23 * *",
+				    ],
+				    "vulnerabilityAlerts": {
+				        "addLabels": [
+				            "security",
+				        ],
+				        "minimumReleaseAge": "0 days",
+				        "schedule": [
+				            "at any time",
+				        ],
+				    },
 				}
 				""");
 	}
@@ -561,6 +674,18 @@ public class RenovateChoreTest {
 				    "minimumReleaseAge": "7 days", // renovate's own default
 				    "prConcurrentLimit": 10,
 				    "prHourlyLimit": 5,
+				    "schedule": [
+				        "* * 20-23 * *",
+				    ],
+				    "vulnerabilityAlerts": {
+				        "addLabels": [
+				            "security",
+				        ],
+				        "minimumReleaseAge": "0 days",
+				        "schedule": [
+				            "at any time",
+				        ],
+				    },
 				}
 				""");
 	}
@@ -837,6 +962,18 @@ public class RenovateChoreTest {
 				    "minimumReleaseAge": "7 days",
 				    "prConcurrentLimit": 10,
 				    "prHourlyLimit": 5,
+				    "schedule": [
+				        "* * 20-23 * *",
+				    ],
+				    "vulnerabilityAlerts": {
+				        "addLabels": [
+				            "security",
+				        ],
+				        "minimumReleaseAge": "0 days",
+				        "schedule": [
+				            "at any time",
+				        ],
+				    },
 				}
 				""";
 		FilesSilent.writeString(renovateJson5, content);

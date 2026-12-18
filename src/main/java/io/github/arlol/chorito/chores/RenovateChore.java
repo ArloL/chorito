@@ -22,6 +22,7 @@ public class RenovateChore implements Chore {
 
 	private static final String MINIMUM_RELEASE_AGE = "minimumReleaseAge";
 	private static final String SCHEDULE = "schedule";
+	private static final String VULNERABILITY_ALERTS = "vulnerabilityAlerts";
 	// One day did not fit a busy repository's monthly updates.
 	private static final String MONTHLY_WINDOW = "* * 20-23 * *";
 	private static final String PR_HOURLY_LIMIT = "prHourlyLimit";
@@ -68,6 +69,21 @@ public class RenovateChore implements Chore {
 					List.of("on the 20th day of the month"),
 					List.of(MONTHLY_WINDOW)
 			),
+			// Renovate's onboarding PR can add a bare config before chorito
+			// first runs.
+			ifAbsent(
+					MINIMUM_RELEASE_AGE,
+					root -> root.put(MINIMUM_RELEASE_AGE, "7 days")
+			),
+			ifAbsent(SCHEDULE, root -> root.array(SCHEDULE, MONTHLY_WINDOW)),
+			ifAbsent(
+					VULNERABILITY_ALERTS,
+					root -> root.object(
+							VULNERABILITY_ALERTS,
+							v -> v.array(SCHEDULE, "at any time")
+									.put(MINIMUM_RELEASE_AGE, "0 days")
+					)
+			),
 			// Dependabot's open-pull-requests-limit, with an hourly cap so a
 			// long build like drifty's is not handed ten at once.
 			ifAbsent(PR_HOURLY_LIMIT, root -> root.put(PR_HOURLY_LIMIT, 5)),
@@ -81,7 +97,7 @@ public class RenovateChore implements Chore {
 							.array(ADD_LABELS, "{{manager}}")
 			),
 			whenObject(
-					"vulnerabilityAlerts",
+					VULNERABILITY_ALERTS,
 					ifAbsent(ADD_LABELS, a -> a.array(ADD_LABELS, "security"))
 			)
 	);
@@ -228,16 +244,6 @@ public class RenovateChore implements Chore {
 							"https://docs.renovatebot.com/renovate-schema.json"
 					)
 					.array(EXTENDS, "config:recommended")
-					.array(LABELS, "dependencies")
-					.array(ADD_LABELS, "{{manager}}")
-					.put(MINIMUM_RELEASE_AGE, "7 days")
-					.array(SCHEDULE, MONTHLY_WINDOW)
-					.object(
-							"vulnerabilityAlerts",
-							v -> v.array(SCHEDULE, "at any time")
-									.put(MINIMUM_RELEASE_AGE, "0 days")
-									.array(ADD_LABELS, "security")
-					)
 					.apply(migrations)
 					.asString();
 			FilesSilent.writeString(renovateJson5, content);
