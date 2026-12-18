@@ -19,9 +19,13 @@ public class EditorConfigChore implements Chore {
 			[*]
 			end_of_line = lf
 			insert_final_newline = true
+			""";
+	private static String DEFAULT_WINDOWS_SCRIPTS = """
 
 			[*.{bat,cmd,ps1}]
 			end_of_line = crlf
+			""";
+	private static String DEFAULT_SHELL_SCRIPTS = """
 
 			[*.sh]
 			end_of_line = lf
@@ -57,7 +61,14 @@ public class EditorConfigChore implements Chore {
 
 		// remove outdated editorconfig entry for vscode
 		content = content.replace(DEFAULT_VSCODE_EDITORCONFIG, "");
+		content = removeBracketsFromSingleExtensionGroups(content);
 
+		if (!content.contains("[*.{bat,cmd,ps1}]")) {
+			content += DEFAULT_WINDOWS_SCRIPTS;
+		}
+		if (!content.contains("[*.sh]")) {
+			content += DEFAULT_SHELL_SCRIPTS;
+		}
 		if (!content.contains("[.idea/**]")) {
 			Path vsCodeLocation = context.resolve(".idea");
 			if (context.textFiles().stream().anyMatch(path -> {
@@ -84,7 +95,6 @@ public class EditorConfigChore implements Chore {
 				content += DEFAULT_JAVA;
 			}
 		}
-		content = removeBracketsFromSingleExtensionGroups(content);
 		FilesSilent.writeString(editorConfigPath, content);
 		return context;
 	}

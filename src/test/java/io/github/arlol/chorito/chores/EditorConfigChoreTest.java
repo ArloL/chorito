@@ -117,6 +117,55 @@ public class EditorConfigChoreTest {
 	}
 
 	@Test
+	public void testAddsScriptSectionsToExistingFile() throws Exception {
+		Path editorConfig = extension.root().resolve(".editorconfig");
+		String existing = """
+				# Editor configuration, see https://editorconfig.org
+				root = true
+
+				[*]
+				indent_size = 2
+
+				[*.md]
+				max_line_length = off
+				""";
+		FilesSilent.writeString(editorConfig, existing);
+
+		doit();
+
+		assertThat(editorConfig).content().isEqualTo(existing + """
+
+				[*.{bat,cmd,ps1}]
+				end_of_line = crlf
+
+				[*.sh]
+				end_of_line = lf
+				""");
+	}
+
+	@Test
+	public void testKeepsCustomScriptSections() throws Exception {
+		Path editorConfig = extension.root().resolve(".editorconfig");
+		FilesSilent.writeString(editorConfig, """
+				[*.{sh}]
+				indent_size = 2
+
+				[*.{bat,cmd,ps1}]
+				indent_size = 4
+				""");
+
+		doit();
+
+		assertThat(editorConfig).content().isEqualTo("""
+				[*.sh]
+				indent_size = 2
+
+				[*.{bat,cmd,ps1}]
+				indent_size = 4
+				""");
+	}
+
+	@Test
 	void testSingleGroup() throws Exception {
 		String input = """
 				[*.{sh}]
