@@ -14,7 +14,7 @@ public abstract class JavaVersions {
 	 * {@code .tool-versions}. Renovate keeps it current through the custom
 	 * manager in chorito's own renovate.json5.
 	 */
-	public static final String GRAALVM = "25.0.5.0.3";
+	public static final String GRAALVM = "25.0.5.1";
 
 	/**
 	 * The environment variable that makes CI builds skip the native image
