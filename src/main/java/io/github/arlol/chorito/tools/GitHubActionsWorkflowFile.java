@@ -843,6 +843,10 @@ public class GitHubActionsWorkflowFile {
 				.findFirst();
 	}
 
+	public void removeStepCondition(String jobName, String stepName) {
+		removeKey(nodeAsMap(getStepByName(jobName, stepName)), "if");
+	}
+
 	public Optional<Node> getStepUsing(String jobName, String actionName) {
 		return steps(jobName).stream()
 				.filter(

@@ -89,6 +89,13 @@ public class CodeQlAnalysisChore implements Chore {
 			template.removeEnv();
 		}
 
+		// Only Autobuild finds a project outside the root or without a wrapper.
+		if (!FilesSilent.exists(context.resolve("pom.xml"))
+				|| !FilesSilent.exists(context.resolve("mvnw"))) {
+			template.removeStepByName(WorkflowJobs.ANALYZE, "Build with Maven");
+			template.removeStepCondition(WorkflowJobs.ANALYZE, "Autobuild");
+		}
+
 		if (!GitHubActionChore.linuxBuildSavesMavenCache(context)) {
 			template.saveMavenCache(WorkflowJobs.ANALYZE);
 		}

@@ -395,7 +395,7 @@ public class CodeQlAnalysisChoreTest {
 	}
 
 	@Test
-	public void testJavaProjectWithWrapperSetsItUpBeforeAutobuild()
+	public void testJavaProjectWithWrapperSetsItUpBeforeTheBuild()
 			throws Exception {
 		FilesSilent.touch(extension.root().resolve("pom.xml"));
 		FilesSilent.touch(extension.root().resolve("mvnw"));
@@ -415,7 +415,100 @@ public class CodeQlAnalysisChoreTest {
 						)
 				)
 		).containsPattern(
-				"(?s)uses: ArloL/setup-maven-wrapper@.*?name: Autobuild"
+				"(?s)uses: ArloL/setup-maven-wrapper@.*?name: Build with Maven"
+		);
+	}
+
+	/**
+	 * Autobuild runs {@code clean}, whose plugin the shared Maven cache never
+	 * holds.
+	 */
+	@Test
+	public void testJavaProjectWithWrapperBuildsWithoutAutobuild()
+			throws Exception {
+		FilesSilent.touch(extension.root().resolve("pom.xml"));
+		FilesSilent.touch(extension.root().resolve("mvnw"));
+
+		assertThat(codeQlWorkflowAfterChore()).contains("""
+				    - name: Build with Maven
+				      if: matrix.language == 'java-kotlin'
+				      run: |
+				        set -o xtrace
+				        ./mvnw \\
+				          --batch-mode \\
+				          -Daether.remoteRepositoryFilter.prefixes=false \\
+				          -DskipTests \\
+				          package
+				    - name: Autobuild
+				      if: matrix.language != 'java-kotlin'
+				""");
+	}
+
+	@Test
+	public void testGraalProjectWithWrapperSkipsNativeInMavenBuild()
+			throws Exception {
+		writeWrappedGraalProject();
+
+		assertThat(codeQlWorkflowAfterChore()).contains("""
+				    - name: Build with Maven
+				      if: matrix.language == 'java-kotlin'
+				      env:
+				        SKIP_GRAALVM_NATIVE_IMAGE_BUILD: true
+				      run: |
+				""");
+	}
+
+	/** Only Autobuild finds a project outside the root. */
+	@Test
+	public void testWrapperOutsideTheRootKeepsAutobuild() throws Exception {
+		FilesSilent.touch(extension.root().resolve("backend/pom.xml"));
+		FilesSilent.touch(extension.root().resolve("backend/mvnw"));
+
+		assertThat(codeQlWorkflowAfterChore())
+				.contains("uses: ArloL/setup-maven-wrapper@")
+				.containsPattern(
+						"name: Autobuild\n +uses: github/codeql-action/autobuild@"
+				)
+				.doesNotContain("Build with Maven");
+	}
+
+	@Test
+	public void testGitHubActionChoreLeavesTheMavenBuildAlone()
+			throws Exception {
+		writeWrappedGraalProject();
+		String written = codeQlWorkflowAfterChore();
+
+		new GitHubActionChore().doit(publicContext());
+
+		assertThat(
+				extension.root()
+						.resolve(".github/workflows/codeql-analysis.yaml")
+		).content().isEqualTo(written);
+	}
+
+	private void writeWrappedGraalProject() {
+		FilesSilent.touch(extension.root().resolve("pom.xml"));
+		FilesSilent.touch(extension.root().resolve("mvnw"));
+		FilesSilent.writeString(
+				extension.root().resolve(".tool-versions"),
+				"java graalvm-community-25.0.2\n"
+		);
+	}
+
+	private ChoreContext publicContext() {
+		return extension.choreContext()
+				.toBuilder()
+				.remotes(List.of("https://github.com/example/example"))
+				.gitHubRepositoryIsPublic(_ -> true)
+				.randomGenerator(new FakeRandomGenerator())
+				.build();
+	}
+
+	private String codeQlWorkflowAfterChore() {
+		ChoreContext context = publicContext();
+		new CodeQlAnalysisChore().doit(context);
+		return FilesSilent.readString(
+				context.resolve(".github/workflows/codeql-analysis.yaml")
 		);
 	}
 
