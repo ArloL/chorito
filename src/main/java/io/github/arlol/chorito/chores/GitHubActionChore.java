@@ -3,9 +3,14 @@ package io.github.arlol.chorito.chores;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
+import org.snakeyaml.engine.v2.nodes.MappingNode;
 import org.snakeyaml.engine.v2.nodes.Node;
+import org.snakeyaml.engine.v2.nodes.ScalarNode;
 
 import io.github.arlol.chorito.tools.ChoreContext;
 import io.github.arlol.chorito.tools.DirectoryStreams;
@@ -16,6 +21,7 @@ import io.github.arlol.chorito.tools.MyPaths;
 import io.github.arlol.chorito.tools.RandomCronBuilder;
 import io.github.arlol.chorito.tools.Template;
 import io.github.arlol.chorito.tools.WorkflowJobs;
+import io.github.arlol.chorito.tools.Yamls;
 
 public class GitHubActionChore implements Chore {
 
@@ -25,6 +31,8 @@ public class GitHubActionChore implements Chore {
 	private static final List<String> MAIN_WORKFLOWS = List
 			.of(".github/workflows/main.yaml", ".github/workflows/main.yml");
 	private static final String DISTRIBUTION_TEMURIN = "distribution: temurin";
+	private static final Pattern VERSION_OUTPUT = Pattern
+			.compile("needs\\.version\\.outputs\\.([A-Za-z0-9_-]+)");
 	private static final List<String> TRUNK_BRANCHES = List
 			.of("main", "master");
 	private static final String DEPENDABOT_CONDITION = " && !startsWith(github.ref, 'refs/heads/dependabot/')";
@@ -278,17 +286,40 @@ public class GitHubActionChore implements Chore {
 	 * a branch to repoint it to a repository on {@code master} would be handed
 	 * a version job that can never tag -- a release that quietly stops
 	 * happening, with no failed run to show for it.
+	 * <p>
+	 * A workflow reading a version output the template lacks keeps its own job:
+	 * the jobs testing that output would otherwise never run.
 	 */
 	void updateVersionSteps(ChoreContext context) {
 		if (context.mainBranch().isEmpty()) {
 			return;
 		}
 		var versionJob = Template.mainWorkflow().getJob(WorkflowJobs.VERSION);
+		Set<String> templateOutputs = outputs(versionJob);
 		GitHubActionsWorkflowFile.updateEach(context, workflow -> {
-			if (workflow.hasJob(WorkflowJobs.VERSION)) {
+			if (workflow.hasJob(WorkflowJobs.VERSION) && templateOutputs
+					.containsAll(versionOutputsRead(workflow))) {
 				workflow.setJob(WorkflowJobs.VERSION, versionJob);
 			}
 		});
+	}
+
+	private static Set<String> outputs(Optional<MappingNode> job) {
+		return job.flatMap(j -> Yamls.getKeyAsMap(j, "outputs"))
+				.map(MappingNode::getValue)
+				.orElse(List.of())
+				.stream()
+				.map(tuple -> ((ScalarNode) tuple.getKeyNode()).getValue())
+				.collect(Collectors.toSet());
+	}
+
+	private static Set<String> versionOutputsRead(
+			GitHubActionsWorkflowFile workflow
+	) {
+		return VERSION_OUTPUT.matcher(workflow.asString())
+				.results()
+				.map(match -> match.group(1))
+				.collect(Collectors.toSet());
 	}
 
 	void migrateActionsCreateRelease(ChoreContext context) {
