@@ -424,6 +424,36 @@ public class GitHubActionMigrationsTest {
 		assertThat(workflow).content().contains("calver-tag-action");
 	}
 
+	/**
+	 * Replacing a version job whose extra output other jobs read would leave
+	 * them testing an output that no longer exists: false, so they never run.
+	 */
+	@Test
+	public void updateVersionStepsKeepsAJobWithOutputsTheTemplateLacks() {
+		Path workflow = workflow("""
+				jobs:
+				  version:
+				    runs-on: ubuntu-latest
+				    outputs:
+				      newest: ${{ steps.newest.outputs.newest }}
+				    steps:
+				    - id: newest
+				      run: echo mine
+				  deploy:
+				    needs: version
+				    if: ${{ needs.version.outputs.newest == 'true' }}
+				    runs-on: ubuntu-latest
+				    steps:
+				    - run: echo deploy
+				""");
+
+		chore.updateVersionSteps(context("main"));
+
+		assertThat(workflow).content()
+				.contains("echo mine")
+				.doesNotContain("calver-tag-action");
+	}
+
 	private static String deployExcludingDependabot(String on) {
 		return on + """
 				jobs:
