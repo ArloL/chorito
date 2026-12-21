@@ -841,4 +841,42 @@ public class GitHubActionsWorkflowFileTest {
 				.contains("actions/cache@eee # v4.0.0");
 	}
 
+	@Test
+	public void keepNewerPinsFromKeepsTheRepositorysNewerToolVersion() {
+		var template = new GitHubActionsWorkflowFile(
+				"""
+						jobs:
+						  analyze:
+						    steps:
+						    - uses: jdx/mise-action@aaa # v5.6.1
+						      env:
+						        # renovate: datasource=github-releases depName=jdx/mise
+						        MISE_VERSION: 2026.12.7
+						    - env:
+						        # renovate: datasource=github-releases depName=zizmorcore/zizmor
+						        ZIZMOR_VERSION: 1.33.1
+						"""
+		);
+		template.keepNewerPinsFrom(
+				new GitHubActionsWorkflowFile(
+						"""
+								jobs:
+								  analyze:
+								    steps:
+								    - uses: jdx/mise-action@aaa # v5.6.1
+								      env:
+								        # renovate: datasource=github-releases depName=jdx/mise
+								        MISE_VERSION: 2026.12.8
+								    - env:
+								        # renovate: datasource=github-releases depName=zizmorcore/zizmor
+								        ZIZMOR_VERSION: 1.30.0
+								"""
+				)
+		);
+
+		assertThat(template.asString()).contains("MISE_VERSION: 2026.12.8")
+				.doesNotContain("2026.12.7")
+				.contains("ZIZMOR_VERSION: 1.33.1");
+	}
+
 }
