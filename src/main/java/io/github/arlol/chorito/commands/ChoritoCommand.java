@@ -26,6 +26,7 @@ public class ChoritoCommand {
 				new LicenseChore(),
 				new XmlPreambleChore(),
 				new MavenWrapperChore(),
+				new MavenConfigChore(),
 				new GradleWrapperChore(),
 				new DockerfileChore(),
 				new DockerIgnoreChore(),
