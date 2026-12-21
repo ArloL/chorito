@@ -74,6 +74,10 @@ public class GitHubActionsWorkflowFile {
 	private static final Pattern TOOL_VERSION = Pattern.compile(
 			"(?m)^([ \\t]*# renovate: [^\\n]*\\n[ \\t]*[A-Za-z0-9_]+_VERSION\\s*:)[^\\n]*"
 	);
+	/** A {@link #TOOL_VERSION} with a plain version, keyed by its depName. */
+	private static final Pattern TOOL_PIN = Pattern.compile(
+			"(?m)^([ \\t]*# renovate: [^\\n]*?depName=(\\S+)[^\\n]*\\n[ \\t]*[A-Za-z0-9_]+_VERSION[ \\t]*:[ \\t]*)(v?\\d++(?:\\.\\d++)*+)[ \\t]*$"
+	);
 
 	/**
 	 * Runs {@code change} against every workflow of {@code context}, writing
@@ -126,10 +130,12 @@ public class GitHubActionsWorkflowFile {
 	}
 
 	/**
-	 * Takes every action pin {@code existing} holds at a newer version, so a
-	 * template older than the repository's Renovate updates does not set it
-	 * back. Keyed by repository, so {@code actions/cache/restore} takes the pin
-	 * of {@code actions/cache}: one release ships both.
+	 * Takes every action pin and Renovate-annotated tool version
+	 * {@code existing} holds at a newer version, so a template older than the
+	 * repository's Renovate updates does not set it back. Action pins are keyed
+	 * by repository, so {@code actions/cache/restore} takes the pin of
+	 * {@code actions/cache}: one release ships both. Tool versions are keyed by
+	 * their Renovate depName.
 	 */
 	public void keepNewerPinsFrom(GitHubActionsWorkflowFile existing) {
 		Map<String, String> newest = new HashMap<>();
@@ -148,6 +154,22 @@ public class GitHubActionsWorkflowFile {
 					: pin.group(3);
 			return Matcher
 					.quoteReplacement(pin.group(1) + pin.group(2) + "@" + ref);
+		});
+		Map<String, String> newestTools = new HashMap<>();
+		Matcher tools = TOOL_PIN.matcher(existing.asString());
+		while (tools.find()) {
+			newestTools.merge(
+					tools.group(2),
+					tools.group(3),
+					(a, b) -> isNewer(b, a) ? b : a
+			);
+		}
+		kept = TOOL_PIN.matcher(kept).replaceAll(pin -> {
+			String theirs = newestTools.get(pin.group(2));
+			String version = theirs != null && isNewer(theirs, pin.group(3))
+					? theirs
+					: pin.group(3);
+			return Matcher.quoteReplacement(pin.group(1) + version);
 		});
 		root = Yamls.load(kept);
 	}
