@@ -1423,6 +1423,54 @@ public class GitHubActionChoreTest {
 				""");
 	}
 
+	/** chorito's own, whose deploy job publishes what linux staged. */
+	@Test
+	public void testLinuxKeepsStagingForTheDeployThatPublishesIt()
+			throws Exception {
+		writeToolVersions(GRAAL_TOOL_VERSIONS);
+		FilesSilent.touch(extension.root().resolve("pom.xml"));
+		FilesSilent.touch(extension.root().resolve("mvnw"));
+		Path workflow = extension.root().resolve(".github/workflows/main.yaml");
+		FilesSilent.writeString(
+				workflow,
+				ClassPathFiles.readString("github-settings/workflows/main.yaml")
+		);
+
+		new GitHubActionChore().updateGraalSteps(extension.choreContext());
+
+		assertThat(workflow).content()
+				.contains("altDeploymentRepository=\"staging::")
+				.contains("name: Upload the staged package");
+	}
+
+	@Test
+	public void testLinuxStagesNothingForADeployThatBuilds() throws Exception {
+		writeToolVersions(GRAAL_TOOL_VERSIONS);
+		FilesSilent.touch(extension.root().resolve("pom.xml"));
+		FilesSilent.touch(extension.root().resolve("mvnw"));
+		Path workflow = extension.root().resolve(".github/workflows/main.yaml");
+		FilesSilent.writeString(workflow, """
+				jobs:
+				  version:
+				    runs-on: ubuntu-slim
+				  linux:
+				    runs-on: ubuntu-latest
+				  release:
+				    steps:
+				    - uses: actions/download-artifact@v8
+				  deploy:
+				    steps:
+				    - run: ./mvnw deploy
+				""");
+
+		new GitHubActionChore().updateGraalSteps(extension.choreContext());
+
+		assertThat(workflow).content()
+				.contains("          verify\n")
+				.contains("uses: actions/upload-artifact@")
+				.doesNotContain("staging", "staged", "maven.install.skip");
+	}
+
 	@Test
 	public void testNonGraalProjectLosesSkipVariable() throws Exception {
 		writeToolVersions(TEMURIN_TOOL_VERSIONS);
@@ -1462,7 +1510,7 @@ public class GitHubActionChoreTest {
 				    runs-on: ubuntu-latest
 				    steps:
 				    - run: echo version
-				  linux:
+				  linux-arm:
 				    needs: version
 				    runs-on: ubuntu-latest
 				    steps:
@@ -1482,8 +1530,8 @@ public class GitHubActionChoreTest {
 		new GitHubActionChore().doit(extension.choreContext());
 
 		assertThat(workflow).content().doesNotContain("Read GraalVM version");
-		assertThat(jobWithoutVersions(workflow, WorkflowJobs.LINUX))
-				.isEqualTo(templateJobWithoutVersions(WorkflowJobs.LINUX));
+		assertThat(jobWithoutVersions(workflow, WorkflowJobs.LINUX_ARM))
+				.isEqualTo(templateJobWithoutVersions(WorkflowJobs.LINUX_ARM));
 	}
 
 	@Test
@@ -1505,17 +1553,20 @@ public class GitHubActionChoreTest {
 				.writeString(extension.root().resolve("mvnw"), "#!/bin/sh\n");
 		FilesSilent.touch(extension.root().resolve("pom.xml"));
 		Path workflow = extension.root().resolve(".github/workflows/main.yaml");
-		FilesSilent.writeString(workflow, GRAAL_MAIN_WORKFLOW);
+		FilesSilent.writeString(
+				workflow,
+				GRAAL_MAIN_WORKFLOW.replace("  linux:", "  linux-arm:")
+		);
 
 		new GitHubActionChore().doit(extension.choreContext());
 
-		assertThat(jobWithoutVersions(workflow, WorkflowJobs.LINUX))
+		assertThat(jobWithoutVersions(workflow, WorkflowJobs.LINUX_ARM))
 				.contains(SETUP_MAVEN_WRAPPER)
 				.isEqualTo(
 						removeVersions(
 								Yamls.asString(
 										Template.mainWorkflow()
-												.getJob(WorkflowJobs.LINUX)
+												.getJob(WorkflowJobs.LINUX_ARM)
 												.map(Node.class::cast)
 								)
 						)
@@ -1622,7 +1673,7 @@ public class GitHubActionChoreTest {
 				    runs-on: ubuntu-latest
 				    steps:
 				    - run: echo version
-				  linux:
+				  linux-arm:
 				    needs: version
 				    runs-on: ubuntu-latest
 				    steps:
@@ -1638,8 +1689,8 @@ public class GitHubActionChoreTest {
 
 		new GitHubActionChore().doit(extension.choreContext());
 
-		assertThat(jobWithoutVersions(workflow, WorkflowJobs.LINUX))
-				.isEqualTo(templateJobWithoutVersions(WorkflowJobs.LINUX));
+		assertThat(jobWithoutVersions(workflow, WorkflowJobs.LINUX_ARM))
+				.isEqualTo(templateJobWithoutVersions(WorkflowJobs.LINUX_ARM));
 	}
 
 	@Test

@@ -29,6 +29,11 @@ public class GitHubActionChore implements Chore {
 			.of("main", "master");
 	private static final String DEPENDABOT_CONDITION = " && !startsWith(github.ref, 'refs/heads/dependabot/')";
 	private static final String SKIP_NATIVE = JavaVersions.SKIP_NATIVE_IMAGE_ENV;
+	private static final String STAGE_PACKAGE = """
+			  -Dmaven.install.skip=true \\
+			  -DaltDeploymentRepository="staging::file://${PWD}/target/staging" \\
+			  deploy
+			""";
 	private static final String SONAR_SKIP_NATIVE = "  -P '!graal' \\\n";
 	private static final String MAVEN_SETTINGS = ".github/maven-settings.xml";
 	private static final String MAVEN_SETTINGS_ARG = "--settings "
@@ -225,6 +230,17 @@ public class GitHubActionChore implements Chore {
 
 		var currentMain = Template.mainWorkflow();
 		currentMain.removeSetupMavenWrapperUnlessWrapped(context);
+		if (!main.jobMentions(WorkflowJobs.DEPLOY, "/staging")) {
+			currentMain.replaceInRun(
+					WorkflowJobs.LINUX,
+					STAGE_PACKAGE,
+					"  verify\n"
+			);
+			currentMain.removeStepByName(
+					WorkflowJobs.LINUX,
+					"Upload the staged package"
+			);
+		}
 		String before = main.asStringWithoutVersions();
 		WorkflowJobs.PLATFORMS
 				.forEach(job -> main.setJob(job, currentMain.getJob(job)));
