@@ -17,13 +17,13 @@ import org.snakeyaml.engine.v2.nodes.Node;
  * -- but it means an edit to chorito's own CI is an edit to the product.
  * <p>
  * This class is the one place that reads those resources, and
- * {@link #CHORITO_ONLY_PERMISSIONS} plus {@link #generalise} are the one place
- * that says which parts of them are chorito's alone. Before it, that knowledge
- * lived as prose in two Javadoc comments beside two hand-written corrections in
- * two different chores, and each one was written after someone noticed a leak
- * that had already shipped. Read a template through here and what comes back is
- * already general; add to the list below when chorito grants itself something
- * new.
+ * {@link #CHORITO_ONLY_PERMISSIONS}, {@link #CHORITO_ONLY_MAVEN_ENV} and
+ * {@link #generalise} are the one place that says which parts of them are
+ * chorito's alone. Before it, that knowledge lived as prose in two Javadoc
+ * comments beside two hand-written corrections in two different chores, and
+ * each one was written after someone noticed a leak that had already shipped.
+ * Read a template through here and what comes back is already general; add to
+ * the list below when chorito grants itself something new.
  */
 public abstract class Template {
 
@@ -55,6 +55,14 @@ public abstract class Template {
 	 */
 	private static final Set<String> CHORITO_ONLY_PERMISSIONS = WorkflowJobs.ATTESTATION_PERMISSIONS
 			.keySet();
+
+	/**
+	 * The token chorito's builds pass to {@code NativeExecutableIT}, which asks
+	 * the GitHub API. No other repository gets it, but one that passes it
+	 * already, like chorito itself, keeps it when a platform job is replaced:
+	 * see {@link GitHubActionsWorkflowFile#keepMavenEnvFrom}.
+	 */
+	public static final String CHORITO_ONLY_MAVEN_ENV = "GH_TOKEN";
 
 	private Template() {
 	}
@@ -176,6 +184,13 @@ public abstract class Template {
 			GitHubActionsWorkflowFile workflow
 	) {
 		workflow.revokeJobPermissions(CHORITO_ONLY_PERMISSIONS);
+		workflow.jobNames()
+				.forEach(
+						job -> workflow.removeEnvFromMavenSteps(
+								job,
+								CHORITO_ONLY_MAVEN_ENV
+						)
+				);
 		return workflow;
 	}
 

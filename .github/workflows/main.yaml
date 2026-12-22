@@ -94,6 +94,9 @@ jobs:
     - name: Setup Maven wrapper
       uses: ArloL/setup-maven-wrapper@1f108cfe18e9f9ac71ee18e4ac9fa2741fd021ce # v2612.0.107
     - name: Build with Maven
+      env:
+        # NativeExecutableIT asks the GitHub API; runners share the anonymous limit
+        GH_TOKEN: ${{ github.token }}
       run: |
         set -o xtrace
         ./mvnw \
@@ -138,6 +141,9 @@ jobs:
     - name: Setup Maven wrapper
       uses: ArloL/setup-maven-wrapper@1f108cfe18e9f9ac71ee18e4ac9fa2741fd021ce # v2612.0.107
     - name: Build with Maven
+      env:
+        # NativeExecutableIT asks the GitHub API; runners share the anonymous limit
+        GH_TOKEN: ${{ github.token }}
       run: |
         set -o xtrace
         ./mvnw \
@@ -190,6 +196,9 @@ jobs:
     - name: Setup Maven wrapper
       uses: ArloL/setup-maven-wrapper@1f108cfe18e9f9ac71ee18e4ac9fa2741fd021ce # v2612.0.107
     - name: Build with Maven
+      env:
+        # NativeExecutableIT asks the GitHub API; runners share the anonymous limit
+        GH_TOKEN: ${{ github.token }}
       run: |
         set -o xtrace
         ./mvnw \
@@ -234,6 +243,9 @@ jobs:
     - name: Setup Maven wrapper
       uses: ArloL/setup-maven-wrapper@1f108cfe18e9f9ac71ee18e4ac9fa2741fd021ce # v2612.0.107
     - name: Build with Maven
+      env:
+        # NativeExecutableIT asks the GitHub API; runners share the anonymous limit
+        GH_TOKEN: ${{ github.token }}
       run: |
         .\mvnw --batch-mode -P graal -Dsha1="$env:GITHUB_SHA" -Drevision="$env:REVISION" verify
     - name: Move artifacts
