@@ -39,6 +39,24 @@ public class TemplateTest {
 	}
 
 	@Test
+	public void mainTemplateHandsNoTokenToTheBuild() {
+		String step = "Build with Maven";
+		var own = new GitHubActionsWorkflowFile(
+				ClassPathFiles.readString("github-settings/workflows/main.yaml")
+		);
+		var template = Template.mainWorkflow();
+
+		for (String job : WorkflowJobs.PLATFORMS) {
+			// Keeps the assertion below honest.
+			assertThat(Yamls.asString(own.getStepByName(job, step)))
+					.contains("GH_TOKEN");
+			assertThat(Yamls.asString(template.getStepByName(job, step)))
+					.contains("mvnw")
+					.doesNotContain("GH_TOKEN", "NativeExecutableIT");
+		}
+	}
+
+	@Test
 	public void noTemplateUsesSetupJava() {
 		for (Supplier<GitHubActionsWorkflowFile> template : TEMPLATES) {
 			assertThat(template.get().asString())

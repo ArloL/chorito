@@ -238,6 +238,7 @@ public class GitHubActionChore implements Chore {
 
 		var currentMain = Template.mainWorkflow();
 		currentMain.removeSetupMavenWrapperUnlessWrapped(context);
+		currentMain.keepMavenEnvFrom(main, Template.CHORITO_ONLY_MAVEN_ENV);
 		if (!main.jobMentions(WorkflowJobs.DEPLOY, "/staging")) {
 			currentMain.replaceInRun(
 					WorkflowJobs.LINUX,

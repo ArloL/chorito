@@ -4,6 +4,7 @@ import static io.github.arlol.chorito.tools.Yamls.copyValue;
 import static io.github.arlol.chorito.tools.Yamls.getKeyAsMap;
 import static io.github.arlol.chorito.tools.Yamls.getKeyAsNode;
 import static io.github.arlol.chorito.tools.Yamls.getKeyAsSequence;
+import static io.github.arlol.chorito.tools.Yamls.getKeyAsTuple;
 import static io.github.arlol.chorito.tools.Yamls.getYamlPath;
 import static io.github.arlol.chorito.tools.Yamls.newMap;
 import static io.github.arlol.chorito.tools.Yamls.newScalar;
@@ -837,6 +838,45 @@ public class GitHubActionsWorkflowFile {
 			removeKey(env, key);
 			if (env.map(e -> e.getValue().isEmpty()).orElse(false)) {
 				removeKey(Optional.of(stepNode), ENV);
+			}
+		}
+	}
+
+	/**
+	 * Takes {@code key} from the Maven-running steps of {@code existing} onto
+	 * those of the same job here, with its comments, so that replacing the job
+	 * does not drop it.
+	 */
+	public void keepMavenEnvFrom(
+			GitHubActionsWorkflowFile existing,
+			String key
+	) {
+		for (String jobName : jobNames()) {
+			var theirs = existing.steps(jobName)
+					.stream()
+					.map(step -> nodeAsMap(step))
+					.filter(GitHubActionsWorkflowFile::runsMaven)
+					.flatMap(
+							step -> getKeyAsTuple(getKeyAsMap(step, ENV), key)
+									.stream()
+					)
+					.findFirst();
+			if (theirs.isEmpty()) {
+				continue;
+			}
+			for (Node step : steps(jobName)) {
+				var stepNode = nodeAsMap(step);
+				if (!runsMaven(stepNode)) {
+					continue;
+				}
+				var env = getKeyAsMap(stepNode, ENV);
+				removeKey(env, key);
+				List<NodeTuple> tuples = new ArrayList<>(
+						env.map(MappingNode::getValue).orElse(List.of())
+				);
+				tuples.add(theirs.orElseThrow());
+				setKey(stepNode, ENV, newMap(tuples));
+				sortStepKeys(stepNode);
 			}
 		}
 	}

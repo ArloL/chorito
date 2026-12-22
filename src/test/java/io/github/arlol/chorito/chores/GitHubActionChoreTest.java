@@ -354,6 +354,25 @@ public class GitHubActionChoreTest {
 				.isEqualTo(removeVersions(expected));
 	}
 
+	/** chorito's own workflow, which passes a token to its builds. */
+	@Test
+	public void platformJobsKeepTheTokenOfTheBuild() {
+		writeToolVersions(GRAAL_TOOL_VERSIONS);
+		FilesSilent.writeString(extension.root().resolve("mvnw"), "");
+		FilesSilent.writeString(extension.root().resolve("pom.xml"), "");
+		Path workflow = extension.root().resolve(".github/workflows/main.yaml");
+		String own = ClassPathFiles
+				.readString("github-settings/workflows/main.yaml");
+		FilesSilent.writeString(workflow, own);
+		ChoreContext context = extension.choreContext();
+
+		new GitHubActionChore().updateGraalSteps(context);
+		new NativeReleaseChore().doit(context);
+
+		assertThat(own).contains("GH_TOKEN: ${{ github.token }}");
+		assertThat(workflow).content().isEqualTo(own);
+	}
+
 	@Test
 	public void testNoEmptyLines() {
 		Path pom = extension.root().resolve(".github/workflows/main.yaml");

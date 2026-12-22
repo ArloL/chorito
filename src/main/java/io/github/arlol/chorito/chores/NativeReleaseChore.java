@@ -39,10 +39,9 @@ public class NativeReleaseChore implements Chore {
 	public ChoreContext doit(ChoreContext context) {
 		var template = Template.mainWorkflow();
 		template.removeSetupMavenWrapperUnlessWrapped(context);
-		var armJob = template.getJob(WorkflowJobs.LINUX_ARM);
 		var prepareStep = template
 				.getStepByName(WorkflowJobs.RELEASE, PREPARE_ARTIFACTS_STEP);
-		if (armJob.isEmpty() || prepareStep.isEmpty()) {
+		if (!template.hasJob(WorkflowJobs.LINUX_ARM) || prepareStep.isEmpty()) {
 			return context;
 		}
 
@@ -52,9 +51,14 @@ public class NativeReleaseChore implements Chore {
 					|| workflow.asString().contains("gluonfx")) {
 				return;
 			}
+			var ownTemplate = template.copy();
+			ownTemplate.keepMavenEnvFrom(
+					workflow,
+					Template.CHORITO_ONLY_MAVEN_ENV
+			);
 			workflow.putJobAfter(
 					WorkflowJobs.LINUX_ARM,
-					armJob,
+					ownTemplate.getJob(WorkflowJobs.LINUX_ARM),
 					WorkflowJobs.LINUX
 			);
 			workflow.removeUploadsUnlessReleaseDownloads(
