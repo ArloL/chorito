@@ -148,6 +148,67 @@
 				</plugins>
 			</build>
 		</profile>
+		<!-- One executable for every unix: a launcher script with the shaded jar
+			behind it. The integration tests then run against that file. -->
+		<profile>
+			<id>launcher</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-shade-plugin</artifactId>
+						<configuration>
+							<createDependencyReducedPom>false</createDependencyReducedPom>
+							<shadedArtifactAttached>true</shadedArtifactAttached>
+							<shadedClassifierName>all</shadedClassifierName>
+						</configuration>
+					</plugin>
+					<plugin>
+						<groupId>org.codehaus.mojo</groupId>
+						<artifactId>exec-maven-plugin</artifactId>
+						<executions>
+							<execution>
+								<id>prepend-launcher</id>
+								<goals>
+									<goal>exec</goal>
+								</goals>
+								<phase>pre-integration-test</phase>
+								<configuration>
+									<executable>sh</executable>
+									<arguments combine.self="override">
+										<argument>-c</argument>
+										<argument>mkdir -p "$3" &amp;&amp; cat "$1" "$2" &gt; "$3/chorito" &amp;&amp; chmod +x "$3/chorito"</argument>
+										<argument>sh</argument>
+										<argument>${project.basedir}/src/main/launcher/chorito.sh</argument>
+										<argument>${project.build.directory}/${project.artifactId}-${project.version}-all.jar</argument>
+										<argument>${project.build.directory}/launcher</argument>
+									</arguments>
+								</configuration>
+							</execution>
+						</executions>
+					</plugin>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-failsafe-plugin</artifactId>
+						<executions>
+							<execution>
+								<goals>
+									<goal>integration-test</goal>
+									<goal>verify</goal>
+								</goals>
+							</execution>
+						</executions>
+						<configuration>
+							<systemPropertyVariables>
+								<native.executable>${project.build.directory}/launcher/chorito</native.executable>
+								<project.artifactId>${project.artifactId}</project.artifactId>
+								<project.version>${project.version}</project.version>
+							</systemPropertyVariables>
+						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
 		<profile>
 			<id>env-build-timestamp</id>
 			<activation>
