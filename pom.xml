@@ -148,10 +148,14 @@
 				</plugins>
 			</build>
 		</profile>
-		<!-- One executable for every unix: a launcher script with the shaded jar
-			behind it. The integration tests then run against that file. -->
+		<!-- One executable for every unix and one for Windows: a launcher script
+			with the shaded jar behind it. The integration tests then run against
+			launcher.executable. -->
 		<profile>
 			<id>launcher</id>
+			<properties>
+				<launcher.executable>${project.build.directory}/launcher/chorito</launcher.executable>
+			</properties>
 			<build>
 				<plugins>
 					<plugin>
@@ -177,9 +181,9 @@
 									<executable>sh</executable>
 									<arguments combine.self="override">
 										<argument>-c</argument>
-										<argument>mkdir -p "$3" &amp;&amp; cat "$1" "$2" &gt; "$3/chorito" &amp;&amp; chmod +x "$3/chorito"</argument>
+										<argument>mkdir -p "$3" &amp;&amp; cat "$1/chorito.sh" "$2" &gt; "$3/chorito" &amp;&amp; chmod +x "$3/chorito" &amp;&amp; cat "$1/chorito.cmd" "$2" &gt; "$3/chorito.cmd"</argument>
 										<argument>sh</argument>
-										<argument>${project.basedir}/src/main/launcher/chorito.sh</argument>
+										<argument>${project.basedir}/src/main/launcher</argument>
 										<argument>${project.build.directory}/${project.artifactId}-${project.version}-all.jar</argument>
 										<argument>${project.build.directory}/launcher</argument>
 									</arguments>
@@ -200,7 +204,7 @@
 						</executions>
 						<configuration>
 							<systemPropertyVariables>
-								<native.executable>${project.build.directory}/launcher/chorito</native.executable>
+								<native.executable>${launcher.executable}</native.executable>
 								<project.artifactId>${project.artifactId}</project.artifactId>
 								<project.version>${project.version}</project.version>
 							</systemPropertyVariables>

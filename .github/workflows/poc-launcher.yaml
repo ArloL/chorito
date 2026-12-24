@@ -1,0 +1,107 @@
+name: POC launcher
+
+on:
+  push:
+    branches:
+    - poc/self-running-jar
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      with:
+        cache: false
+        version: 2026.12.10
+    - name: Setup Maven wrapper
+      uses: ArloL/setup-maven-wrapper@e5e7ee5b76f2cc4e066fc9290d0d62136a3432a7 # v2612.0.112
+    - name: Build with Maven
+      env:
+        GH_TOKEN: ${{ github.token }}
+        SKIP_GRAALVM_NATIVE_IMAGE_BUILD: true
+      run: ./mvnw --batch-mode -P launcher verify
+    - name: Prepare artifacts
+      run: |
+        mkdir target/artifacts
+        tar --create --gzip --file target/artifacts/chorito.tar.gz --directory target/launcher chorito
+        zip --junk-paths target/artifacts/chorito-windows-x64.zip target/launcher/chorito.cmd
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: launcher
+        path: target/artifacts
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: launcher
+        path: dist
+    - name: Unpack outside the checkout
+      shell: pwsh
+      run: |
+        Expand-Archive dist/chorito-windows-x64.zip "$env:RUNNER_TEMP/launcher"
+        Move-Item dist "$env:RUNNER_TEMP/dist"
+    - name: Without mise, on the Java 25 of the runner
+      shell: pwsh
+      run: |
+        if (Get-Command mise -ErrorAction SilentlyContinue) { throw "mise is already installed" }
+        $env:PATH = "$env:JAVA_HOME_25_X64\bin;$env:PATH"
+        $out = & "$env:RUNNER_TEMP/launcher/chorito.cmd" --version
+        "exit $LASTEXITCODE, output: $out"
+        if ($LASTEXITCODE -ne 0 -or $out -ne 'chorito version "0.0.1-SNAPSHOT"') { exit 1 }
+    - if: ${{ !cancelled() }}
+      uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      with:
+        cache: false
+        version: 2026.12.10
+    - name: Installed by mise
+      if: ${{ !cancelled() }}
+      shell: pwsh
+      run: |
+        $server = Start-Process python -ArgumentList "-m", "http.server", "18765", "--bind", "127.0.0.1", "--directory", "$env:RUNNER_TEMP/dist" -PassThru
+        Start-Sleep 3
+        $out = mise exec "http:chorito[url=http://127.0.0.1:18765/chorito-windows-x64.zip]@0.0.1" -- chorito --version
+        $code = $LASTEXITCODE
+        Stop-Process $server
+        "exit $code, output: $out"
+        if ($code -ne 0 -or "$out" -notmatch 'chorito version "0.0.1-SNAPSHOT"') { exit 1 }
+    - name: Arguments with spaces and exit codes
+      if: ${{ !cancelled() }}
+      shell: pwsh
+      run: |
+        $repo = "$env:RUNNER_TEMP/my repo"
+        git init --quiet "$repo"
+        & "$env:RUNNER_TEMP/launcher/chorito.cmd" "$repo"
+        "repo with a space: exit $LASTEXITCODE"
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$repo/README.md")) { exit 1 }
+        & "$env:RUNNER_TEMP/launcher/chorito.cmd" "$env:RUNNER_TEMP/does not exist"
+        "missing directory: exit $LASTEXITCODE"
+        if ($LASTEXITCODE -eq 0) { exit 1 }
+        exit 0
+    - name: Setup Maven wrapper
+      if: ${{ !cancelled() }}
+      uses: ArloL/setup-maven-wrapper@e5e7ee5b76f2cc4e066fc9290d0d62136a3432a7 # v2612.0.112
+    - name: NativeExecutableIT
+      if: ${{ !cancelled() }}
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+        SKIP_GRAALVM_NATIVE_IMAGE_BUILD: true
+      run: ./mvnw --batch-mode -P launcher "-Dlauncher.executable=$env:RUNNER_TEMP/launcher/chorito.cmd" test-compile failsafe:integration-test failsafe:verify
+    - name: Make sure chorito did not change anything
+      if: ${{ !cancelled() }}
+      run: git diff --exit-code
