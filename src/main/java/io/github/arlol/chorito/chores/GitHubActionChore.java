@@ -196,7 +196,8 @@ public class GitHubActionChore implements Chore {
 						"narrowBranchConditions",
 						this::narrowBranchConditions
 				),
-				new Migration("setUpMavenWrapper", this::setUpMavenWrapper)
+				new Migration("setUpMavenWrapper", this::setUpMavenWrapper),
+				new Migration("addMissingTimeouts", this::addMissingTimeouts)
 		);
 	}
 
@@ -219,6 +220,28 @@ public class GitHubActionChore implements Chore {
 				(job, permissions) -> main.grantJobPermissions(job, permissions)
 		);
 		FilesSilent.writeString(mainYaml, main.asString());
+	}
+
+	void addMissingTimeouts(ChoreContext context) {
+		mainWorkflow(context).ifPresent(
+				yaml -> addMissingTimeouts(yaml, Template.mainWorkflow())
+		);
+		Path sonarcloud = context.resolve(".github/workflows/sonarcloud.yaml");
+		if (FilesSilent.exists(sonarcloud)) {
+			addMissingTimeouts(sonarcloud, Template.sonarcloudWorkflow());
+		}
+	}
+
+	private static void addMissingTimeouts(
+			Path yaml,
+			GitHubActionsWorkflowFile template
+	) {
+		var workflow = new GitHubActionsWorkflowFile(
+				FilesSilent.readString(yaml)
+		);
+		if (workflow.addMissingTimeoutsFrom(template)) {
+			FilesSilent.writeString(yaml, workflow.asString());
+		}
 	}
 
 	void updateGraalSteps(ChoreContext context) {

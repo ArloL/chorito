@@ -116,6 +116,7 @@ public class GitHubActionChoreTest {
 				jobs:
 				  linux:
 				    runs-on: ubuntu-latest
+				    timeout-minutes: 30
 				    steps:
 				    - run: whoami
 				""");
@@ -1038,6 +1039,7 @@ public class GitHubActionChoreTest {
 				jobs:
 				  linux:
 				    runs-on: ubuntu-latest
+				    timeout-minutes: 30
 				    steps:
 				    - run: whoami
 				""");
@@ -1205,6 +1207,7 @@ public class GitHubActionChoreTest {
 				jobs:
 				  linux:
 				    runs-on: ubuntu-latest
+				    timeout-minutes: 30
 				    steps:
 				    - uses: actions/checkout@abc # v7.0.1
 				      with:
@@ -1416,11 +1419,13 @@ public class GitHubActionChoreTest {
 				jobs:
 				  linux:
 				    runs-on: ubuntu-latest
+				    timeout-minutes: 30
 				    steps:
 				    - name: Build
 				      run: ./mvnw verify
 				  deploy:
 				    runs-on: ubuntu-latest
+				    timeout-minutes: 30
 				    permissions:
 				      packages: write
 				    steps:
@@ -1766,6 +1771,145 @@ public class GitHubActionChoreTest {
 		assertThat(extension.root().resolve(".github/maven-settings.xml"))
 				.doesNotExist();
 		assertThat(workflow).content().doesNotContain("--settings");
+	}
+
+	@Test
+	public void testAddsMissingTimeoutsToMainWorkflow() throws Exception {
+		String input = """
+				on:
+				  push:
+				jobs:
+				  # builds
+				  linux:
+				    runs-on: 'ubuntu-latest' # pinned later
+				    steps:
+				    # compile
+				    - run: "./mvnw verify"
+				  macos:
+				    runs-on: macos-latest
+				    timeout-minutes: 5
+				    steps:
+				    - run: echo lower
+				  windows:
+				    runs-on: windows-latest
+				    timeout-minutes: 300
+				    steps:
+				    - run: echo higher
+				  unknown:
+				    runs-on: ubuntu-latest
+				    steps:
+				    - run: echo unknown
+				  release:
+				    uses: ./.github/workflows/release.yaml
+				""";
+		Path workflow = extension.root().resolve(".github/workflows/main.yaml");
+		FilesSilent.writeString(workflow, input);
+
+		new GitHubActionChore().addMissingTimeouts(extension.choreContext());
+
+		String expected = input.replace(
+				"    runs-on: 'ubuntu-latest' # pinned later\n",
+				"    runs-on: 'ubuntu-latest' # pinned later\n"
+						+ "    timeout-minutes: " + templateTimeout("linux")
+						+ "\n"
+		);
+		assertThat(workflow).content().isEqualTo(expected);
+
+		new GitHubActionChore().addMissingTimeouts(extension.choreContext());
+
+		assertThat(workflow).content().isEqualTo(expected);
+	}
+
+	@Test
+	public void testAddsMissingTimeoutsToSonarCloudWorkflow() throws Exception {
+		Path workflow = extension.root()
+				.resolve(".github/workflows/sonarcloud.yaml");
+		FilesSilent.writeString(workflow, """
+				jobs:
+				  analyze:
+				    runs-on: ubuntu-latest
+				    steps:
+				    - run: echo analyze
+				  required-status-check:
+				    runs-on: ubuntu-latest
+				    timeout-minutes: 1
+				    steps:
+				    - run: echo check
+				""");
+
+		new GitHubActionChore().addMissingTimeouts(extension.choreContext());
+
+		assertThat(workflow).content().isEqualTo("""
+				jobs:
+				  analyze:
+				    runs-on: ubuntu-latest
+				    timeout-minutes: 30
+				    steps:
+				    - run: echo analyze
+				  required-status-check:
+				    runs-on: ubuntu-latest
+				    timeout-minutes: 1
+				    steps:
+				    - run: echo check
+				""");
+	}
+
+	@Test
+	public void testKeepsTimeoutsOfJobsReplacedByTheTemplate()
+			throws Exception {
+		writeToolVersions(GRAAL_TOOL_VERSIONS);
+		Path workflow = extension.root().resolve(".github/workflows/main.yaml");
+		FilesSilent.writeString(workflow, """
+				on:
+				  push:
+				jobs:
+				  debug:
+				    runs-on: ubuntu-latest
+				    timeout-minutes: 1
+				    steps:
+				    - run: echo debug
+				  version:
+				    runs-on: ubuntu-latest
+				    timeout-minutes: 2
+				    steps:
+				    - run: echo version
+				  linux:
+				    needs: version
+				    runs-on: ubuntu-latest
+				    timeout-minutes: 90
+				    steps:
+				    - run: ./mvnw verify
+				""");
+
+		runChoresWithXmlPreamble();
+
+		var main = new GitHubActionsWorkflowFile(
+				FilesSilent.readString(workflow)
+		);
+		assertThat(
+				List.of("debug", "version", "linux")
+						.stream()
+						.map(
+								job -> Yamls
+										.getKeyAsScalar(
+												main.getJob(job),
+												"timeout-minutes"
+										)
+										.orElseThrow()
+										.getValue()
+						)
+		).containsExactly("1", "2", "90");
+		assertThat(workflow).content().doesNotContain("echo version");
+	}
+
+	private static String templateTimeout(String job) {
+		return Yamls
+				.getKeyAsScalar(
+						Template.mainWorkflow().getJob(job),
+						"timeout-minutes"
+				)
+				.orElseThrow()
+				.getValue();
 	}
 
 	@Test

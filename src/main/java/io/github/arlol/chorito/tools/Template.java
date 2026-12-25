@@ -71,6 +71,10 @@ public abstract class Template {
 		return generalise(load("main.yaml"));
 	}
 
+	public static GitHubActionsWorkflowFile sonarcloudWorkflow() {
+		return generalise(load("sonarcloud.yaml"));
+	}
+
 	public static GitHubActionsWorkflowFile choresWorkflow() {
 		return generalise(load("chores.yaml"));
 	}
