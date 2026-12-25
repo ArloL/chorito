@@ -7,6 +7,8 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.arlol.chorito.tools.ChoreContext;
 import io.github.arlol.chorito.tools.FileSystemExtension;
@@ -43,14 +45,35 @@ public class PomScmChoreTest {
 		assertThat(extension.relativePaths()).isEmpty();
 	}
 
-	@Test
-	public void testWithPom() {
+	@ParameterizedTest
+	@ValueSource(
+			strings = { "https://github.com/ArloL/chorito",
+					"https://github.com/ArloL/chorito/",
+					"https://github.com/ArloL/chorito.git",
+					"https://github.com/ArloL/chorito.git/" }
+	)
+	public void testWithPom(String remote) {
 		Path pom = extension.root().resolve("pom.xml");
 		FilesSilent.writeString(pom, INPUT);
 
 		ChoreContext context = extension.choreContext()
 				.toBuilder()
-				.remotes(List.of("https://github.com/ArloL/chorito.git"))
+				.remotes(List.of(remote))
+				.build();
+
+		new PomScmChore().doit(context);
+
+		assertThat(pom).content().isEqualTo(EXPECTED);
+	}
+
+	@Test
+	public void testRemovesTrailingSlashFromEarlierRun() {
+		Path pom = extension.root().resolve("pom.xml");
+		FilesSilent.writeString(pom, EXPECTED.replace("chorito<", "chorito/<"));
+
+		ChoreContext context = extension.choreContext()
+				.toBuilder()
+				.remotes(List.of("https://github.com/ArloL/chorito/"))
 				.build();
 
 		new PomScmChore().doit(context);
