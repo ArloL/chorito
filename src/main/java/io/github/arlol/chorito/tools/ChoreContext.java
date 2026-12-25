@@ -119,9 +119,17 @@ public class ChoreContext {
 
 		public Builder remotes(List<String> remotes) {
 			this.remotes = remotes.stream()
-					.map(remote -> remote.replaceFirst("/+$", ""))
+					.map(Builder::stripTrailingSlashes)
 					.toList();
 			return this;
+		}
+
+		private static String stripTrailingSlashes(String remote) {
+			int end = remote.length();
+			while (end > 0 && remote.charAt(end - 1) == '/') {
+				end--;
+			}
+			return remote.substring(0, end);
 		}
 
 		public Builder branches(List<String> branches) {
