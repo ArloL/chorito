@@ -37,11 +37,6 @@ public class GitHubActionChore implements Chore {
 			.of("main", "master");
 	private static final String DEPENDABOT_CONDITION = " && !startsWith(github.ref, 'refs/heads/dependabot/')";
 	private static final String SKIP_NATIVE = JavaVersions.SKIP_NATIVE_IMAGE_ENV;
-	private static final String STAGE_PACKAGE = """
-			  -Dmaven.install.skip=true \\
-			  -DaltDeploymentRepository="staging::file://${PWD}/target/staging" \\
-			  deploy
-			""";
 	private static final String SONAR_SKIP_NATIVE = "  -P '!graal' \\\n";
 	private static final String MAVEN_SETTINGS = ".github/maven-settings.xml";
 	private static final String MAVEN_SETTINGS_ARG = "--settings "
@@ -277,12 +272,12 @@ public class GitHubActionChore implements Chore {
 		if (!main.jobMentions(WorkflowJobs.DEPLOY, "/staging")) {
 			currentMain.replaceInRun(
 					WorkflowJobs.LINUX,
-					STAGE_PACKAGE,
-					"  verify\n"
+					GitHubActionsWorkflowFile.STAGE_PACKAGE,
+					GitHubActionsWorkflowFile.VERIFY
 			);
 			currentMain.removeStepByName(
 					WorkflowJobs.LINUX,
-					"Upload the staged package"
+					GitHubActionsWorkflowFile.UPLOAD_STAGED_PACKAGE_STEP
 			);
 		}
 		// Adding it here first would replace the job, and its newer pins with
@@ -1150,13 +1145,16 @@ public class GitHubActionChore implements Chore {
 
 	void useMavenSettingsInDeploy(ChoreContext context) {
 		GitHubActionsWorkflowFile.updateEach(context, workflow -> {
-			if (!workflow.jobMentions(
+			boolean builds = workflow.jobMentions(
 					WorkflowJobs.DEPLOY,
 					"altDeploymentRepository"
-			)) {
+			);
+			// A deploy job uploading a staged package names the file too
+			if (!builds && !workflow
+					.jobMentions(WorkflowJobs.DEPLOY, MAVEN_SETTINGS)) {
 				return;
 			}
-			if (!workflow
+			if (builds && !workflow
 					.jobMentions(WorkflowJobs.DEPLOY, MAVEN_SETTINGS_ARG)) {
 				workflow.replaceInRun(
 						WorkflowJobs.DEPLOY,
