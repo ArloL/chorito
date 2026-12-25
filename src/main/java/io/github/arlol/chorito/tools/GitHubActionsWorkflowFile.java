@@ -61,6 +61,7 @@ public class GitHubActionsWorkflowFile {
 	public static final String SETUP_MAVEN_WRAPPER = "ArloL/setup-maven-wrapper";
 	private static final String CACHE_ACTION = "actions/cache";
 	private static final String CACHE_RESTORE_ACTION = "actions/cache/restore";
+	private static final String MAVEN_CACHE_ID = "maven-cache";
 	private static final String MAVEN_REPOSITORY = "~/.m2/repository";
 	/** The key every Maven cache step chorito hands out uses. */
 	public static final String MAVEN_CACHE_KEY = "${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('**/pom.xml') }}";
@@ -939,6 +940,10 @@ public class GitHubActionsWorkflowFile {
 		removeKey(nodeAsMap(getStepByName(jobName, stepName)), "if");
 	}
 
+	public void removeStepId(String jobName, String actionName) {
+		removeKey(nodeAsMap(getStepUsing(jobName, actionName)), "id");
+	}
+
 	public Optional<Node> getStepUsing(String jobName, String actionName) {
 		return steps(jobName).stream()
 				.filter(
@@ -1011,6 +1016,18 @@ public class GitHubActionsWorkflowFile {
 							)
 					);
 		}
+	}
+
+	/**
+	 * Whether the script of a step of {@code jobName} contains {@code text}.
+	 */
+	public boolean runs(String jobName, String text) {
+		return steps(jobName).stream()
+				.anyMatch(
+						step -> scalarValue(
+								getKeyAsNode(nodeAsMap(step), "run")
+						).filter(run -> run.contains(text)).isPresent()
+				);
 	}
 
 	/** Whether any value anywhere in {@code jobName} contains {@code text}. */
@@ -1186,6 +1203,48 @@ public class GitHubActionsWorkflowFile {
 				.anyMatch(
 						step -> sharesMavenCache(nodeAsMap(step), CACHE_ACTION)
 				);
+	}
+
+	/**
+	 * Inserts {@code step} above the first Maven step after {@code jobName}'s
+	 * shared Maven cache step. It runs only when that cache will be saved.
+	 */
+	public void insertStepOnMavenCacheMiss(String jobName, Node step) {
+		List<Node> steps = new ArrayList<>(steps(jobName));
+		MappingNode cache = null;
+		for (int i = 0; i < steps.size(); i++) {
+			var stepNode = nodeAsMap(steps.get(i));
+			if (sharesMavenCache(stepNode, CACHE_ACTION)) {
+				cache = stepNode;
+			} else if (cache != null && runsMaven(stepNode)) {
+				var id = scalarValue(getKeyAsNode(cache, "id"));
+				if (id.isEmpty()) {
+					setKey(
+							cache,
+							"id",
+							newScalar(MAVEN_CACHE_ID, ScalarStyle.PLAIN)
+					);
+					sortStepKeys(cache);
+				}
+				var inserted = nodeAsMap(deepCopy(step));
+				setKey(
+						inserted,
+						"if",
+						newScalar(
+								"steps." + id.orElse(MAVEN_CACHE_ID)
+										+ ".outputs.cache-hit != 'true'",
+								ScalarStyle.PLAIN
+						)
+				);
+				steps.add(i, inserted);
+				setKey(
+						getJob(jobName).orElseThrow(),
+						STEPS,
+						newSequence(steps)
+				);
+				return;
+			}
+		}
 	}
 
 	/** Drops every step caching only the Maven repository, whatever its key. */

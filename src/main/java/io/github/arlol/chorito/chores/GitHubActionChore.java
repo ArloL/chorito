@@ -47,6 +47,9 @@ public class GitHubActionChore implements Chore {
 	private static final String MAVEN_SETTINGS_ARG = "--settings "
 			+ MAVEN_SETTINGS;
 	private static final String BATCH_MODE_LINE = "--batch-mode \\\n";
+	private static final String SONAR_PREFIX = "sonar:";
+	private static final String SONAR_GOAL = SONAR_PREFIX + "sonar";
+	private static final String NO_PREFIXES = "-Daether.remoteRepositoryFilter.prefixes=false";
 
 	/**
 	 * One step of the chain, named so the sequence can be read and asserted.
@@ -93,6 +96,11 @@ public class GitHubActionChore implements Chore {
 					"useMiseForSetupJava",
 					"saveMavenCacheOnlyInBuilds",
 					"it hands every job that cached Maven through setup-java the saving cache step"
+			),
+			new Ordering(
+					"useMiseForSetupJava",
+					"runSonarFromMavenCache",
+					"it hands the linux build the cache step the Sonar plugin is saved with"
 			),
 			new Ordering(
 					"updateTriggers",
@@ -197,6 +205,10 @@ public class GitHubActionChore implements Chore {
 						this::narrowBranchConditions
 				),
 				new Migration("setUpMavenWrapper", this::setUpMavenWrapper),
+				new Migration(
+						"runSonarFromMavenCache",
+						this::runSonarFromMavenCache
+				),
 				new Migration("addMissingTimeouts", this::addMissingTimeouts)
 		);
 	}
@@ -273,6 +285,11 @@ public class GitHubActionChore implements Chore {
 					"Upload the staged package"
 			);
 		}
+		// Adding it here first would replace the job, and its newer pins with
+		// it.
+		if (main.runs(WorkflowJobs.LINUX, SONAR_PREFIX)) {
+			cacheSonarPlugin(context, currentMain);
+		}
 		String before = main.asStringWithoutVersions();
 		WorkflowJobs.PLATFORMS
 				.forEach(job -> main.setJob(job, currentMain.getJob(job)));
@@ -292,6 +309,65 @@ public class GitHubActionChore implements Chore {
 				context,
 				workflow -> workflow.setUpMavenWrapperBeforeMaven(step)
 		);
+	}
+
+	/**
+	 * SonarCloud restores the shared Maven cache but can't save it, so the
+	 * linux build has to resolve the plugin. The prefix list would be refetched
+	 * from Maven Central once the cached copy is a day old.
+	 */
+	void runSonarFromMavenCache(ChoreContext context) {
+		Optional<Path> mainWorkflow = mainWorkflow(context);
+		DirectoryStreams.githubWorkflows(context).forEach(path -> {
+			var workflow = new GitHubActionsWorkflowFile(
+					FilesSilent.readString(path)
+			);
+			String before = workflow.asString();
+			for (String job : workflow.jobNames()) {
+				if (workflow.runs(job, SONAR_GOAL)
+						&& !workflow.runs(job, NO_PREFIXES)) {
+					workflow.replaceInRun(
+							job,
+							BATCH_MODE_LINE,
+							BATCH_MODE_LINE + "  " + NO_PREFIXES + " \\\n"
+					);
+				}
+			}
+			if (mainWorkflow.equals(Optional.of(path))) {
+				cacheSonarPlugin(context, workflow);
+			}
+			if (!workflow.asString().equals(before)) {
+				FilesSilent.writeString(path, workflow.asString());
+			}
+		});
+	}
+
+	private static void cacheSonarPlugin(
+			ChoreContext context,
+			GitHubActionsWorkflowFile main
+	) {
+		if (runsSonar(context) && !main.runs(WorkflowJobs.LINUX, SONAR_PREFIX)
+				&& FilesSilent.exists(context.resolve("pom.xml"))
+				&& FilesSilent.exists(context.resolve("mvnw"))) {
+			main.insertStepOnMavenCacheMiss(
+					WorkflowJobs.LINUX,
+					Template.sonarPluginStep().orElseThrow()
+			);
+		}
+	}
+
+	private static boolean runsSonar(ChoreContext context) {
+		return DirectoryStreams.githubWorkflows(context)
+				.map(
+						path -> new GitHubActionsWorkflowFile(
+								FilesSilent.readString(path)
+						)
+				)
+				.anyMatch(
+						workflow -> workflow.jobNames()
+								.stream()
+								.anyMatch(job -> workflow.runs(job, SONAR_GOAL))
+				);
 	}
 
 	void updateDebugSteps(ChoreContext context) {

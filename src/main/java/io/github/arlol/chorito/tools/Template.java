@@ -31,6 +31,7 @@ public abstract class Template {
 	private static final String MAVEN_SETTINGS = "github-settings/maven-settings.xml";
 	private static final String MISE_ACTION = "jdx/mise-action";
 	private static final String CACHE_ACTION = "actions/cache";
+	private static final String SONAR_PLUGIN_STEP = "Add Sonar plugin to the Maven cache";
 	private static final String ATTEST_STEP = "Attest the release assets";
 	public static final String UPLOAD_SARIF_ACTION = "github/codeql-action/upload-sarif";
 	private static final String ZIZMOR_SARIF_FORMAT = "--format sarif . > results.sarif";
@@ -163,7 +164,16 @@ public abstract class Template {
 	 * cache another job could have poisoned.
 	 */
 	public static Optional<Node> mavenCacheStep() {
-		return load("main.yaml").getStepUsing(WorkflowJobs.LINUX, CACHE_ACTION);
+		return mainWorkflow().getStepUsing(WorkflowJobs.LINUX, CACHE_ACTION);
+	}
+
+	/**
+	 * The step that puts the Sonar plugin into the cache the linux build saves.
+	 * Only a repository running Sonar gets it.
+	 */
+	public static Optional<Node> sonarPluginStep() {
+		return load("main.yaml")
+				.getStepByName(WorkflowJobs.LINUX, SONAR_PLUGIN_STEP);
 	}
 
 	/** The settings file chorito's own deploy job passes to Maven. */
@@ -195,6 +205,8 @@ public abstract class Template {
 								CHORITO_ONLY_MAVEN_ENV
 						)
 				);
+		workflow.removeStepByName(WorkflowJobs.LINUX, SONAR_PLUGIN_STEP);
+		workflow.removeStepId(WorkflowJobs.LINUX, CACHE_ACTION);
 		return workflow;
 	}
 

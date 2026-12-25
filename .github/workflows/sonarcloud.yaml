@@ -96,6 +96,7 @@ jobs:
         # required status check, which also reports on the bumps we skip
         ./mvnw \
           --batch-mode \
+          -Daether.remoteRepositoryFilter.prefixes=false \
           -Dsha1="${GITHUB_SHA}" \
           -Dsonar.qualitygate.wait=true \
           verify \

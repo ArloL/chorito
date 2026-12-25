@@ -57,6 +57,17 @@ public class TemplateTest {
 	}
 
 	@Test
+	public void mainTemplateCachesNoSonarPlugin() {
+		assertThat(Template.mainWorkflow().asString())
+				.doesNotContain("sonar", "maven-cache");
+		assertThat(Yamls.asString(Template.mavenCacheStep()))
+				.doesNotContain("id:");
+		// Keeps the assertions above honest.
+		assertThat(Yamls.asString(Template.sonarPluginStep()))
+				.contains("sonar:help");
+	}
+
+	@Test
 	public void noTemplateUsesSetupJava() {
 		for (Supplier<GitHubActionsWorkflowFile> template : TEMPLATES) {
 			assertThat(template.get().asString())
