@@ -118,7 +118,9 @@ public class ChoreContext {
 		}
 
 		public Builder remotes(List<String> remotes) {
-			this.remotes = List.copyOf(remotes);
+			this.remotes = remotes.stream()
+					.map(remote -> remote.replaceFirst("/+$", ""))
+					.toList();
 			return this;
 		}
 
