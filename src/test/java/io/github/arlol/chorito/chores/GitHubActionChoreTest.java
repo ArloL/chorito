@@ -365,6 +365,11 @@ public class GitHubActionChoreTest {
 		String own = ClassPathFiles
 				.readString("github-settings/workflows/main.yaml");
 		FilesSilent.writeString(workflow, own);
+		FilesSilent.writeString(
+				extension.root().resolve(".github/workflows/sonarcloud.yaml"),
+				ClassPathFiles
+						.readString("github-settings/workflows/sonarcloud.yaml")
+		);
 		ChoreContext context = extension.choreContext();
 
 		new GitHubActionChore().updateGraalSteps(context);
@@ -1983,6 +1988,229 @@ public class GitHubActionChoreTest {
 
 		assertThat(once).containsKey(".github/maven-settings.xml");
 		assertThat(fileContents()).isEqualTo(once);
+	}
+
+	private static final String SONAR_PLUGIN_STEP = """
+			    # Only this build saves the cache SonarCloud restores
+			    - name: Add Sonar plugin to the Maven cache
+			      if: steps.maven-cache.outputs.cache-hit != 'true'
+			      run: ./mvnw --batch-mode sonar:help
+			""";
+
+	private static final String MAVEN_MAIN_WORKFLOW = """
+			permissions: {}
+
+			jobs:
+			  macos:
+			    runs-on: macos-latest
+			    timeout-minutes: 5
+			    steps:
+			    - uses: actions/cache@abc # v6.1.0
+			      with:
+			        key: ${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('**/pom.xml') }}
+			        path: ~/.m2/repository
+			    - name: Setup Maven wrapper
+			      uses: ArloL/setup-maven-wrapper@abc # v1
+			    - run: ./mvnw verify
+			  # x64
+			  linux:
+			    runs-on: ubuntu-latest # pinned later
+			    timeout-minutes: 5
+			    steps:
+			    # shared
+			    - uses: actions/cache@abc # v6.1.0
+			      with:
+			        key: ${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('**/pom.xml') }}
+			        path: ~/.m2/repository
+			    - name: Setup Maven wrapper
+			      uses: ArloL/setup-maven-wrapper@abc # v1
+			    # compile
+			    - run: ./mvnw verify # all
+			    - run: ./mvnw --version
+			""";
+
+	private static final String MAVEN_MAIN_WORKFLOW_WITH_SONAR_PLUGIN = MAVEN_MAIN_WORKFLOW
+			.replace(
+					"    # shared\n    - uses: actions/cache@abc # v6.1.0\n",
+					"    # shared\n    - id: maven-cache\n"
+							+ "      uses: actions/cache@abc # v6.1.0\n"
+			)
+			.replace("    # compile\n", SONAR_PLUGIN_STEP + "    # compile\n");
+
+	private static final String SONAR_WORKFLOW = """
+			permissions: {}
+
+			jobs:
+			  analyze:
+			    runs-on: ubuntu-latest
+			    timeout-minutes: 5
+			    steps:
+			    - uses: actions/cache/restore@abc # v6.1.0
+			      with:
+			        key: ${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('**/pom.xml') }}
+			        path: ~/.m2/repository
+			    - name: Setup Maven wrapper
+			      uses: ArloL/setup-maven-wrapper@abc # v1
+			    # analyze
+			    - run: |
+			        # Wait for the quality gate
+			        ./mvnw \\
+			          --batch-mode \\
+			          verify \\
+			          sonar:sonar
+			  other:
+			    runs-on: ubuntu-latest
+			    timeout-minutes: 5
+			    steps:
+			    - name: Setup Maven wrapper
+			      uses: ArloL/setup-maven-wrapper@abc # v1
+			    - run: |
+			        ./mvnw \\
+			          --batch-mode \\
+			          verify
+			""";
+
+	private static final String SONAR_WORKFLOW_WITHOUT_PREFIXES = SONAR_WORKFLOW
+			.replaceFirst(
+					"( +)--batch-mode .*\n",
+					"$0$1-Daether.remoteRepositoryFilter.prefixes=false \\\\\n"
+			);
+
+	@Test
+	void linuxBuildCachesTheSonarPlugin() throws Exception {
+		assertSonarPluginMigration(
+				MAVEN_MAIN_WORKFLOW,
+				SONAR_WORKFLOW,
+				MAVEN_MAIN_WORKFLOW_WITH_SONAR_PLUGIN,
+				SONAR_WORKFLOW_WITHOUT_PREFIXES
+		);
+	}
+
+	@Test
+	void cachingTheSonarPluginUsesTheIdOfTheCacheStep() throws Exception {
+		String cache = "    # shared\n    - ";
+		assertSonarPluginMigration(
+				MAVEN_MAIN_WORKFLOW.replace(cache, cache + "id: m2\n      "),
+				SONAR_WORKFLOW,
+				MAVEN_MAIN_WORKFLOW_WITH_SONAR_PLUGIN
+						.replace("id: maven-cache", "id: m2")
+						.replace("steps.maven-cache.", "steps.m2."),
+				SONAR_WORKFLOW_WITHOUT_PREFIXES
+		);
+	}
+
+	@Test
+	void linuxBuildAlreadyResolvingTheSonarPluginStays() throws Exception {
+		String main = MAVEN_MAIN_WORKFLOW.replace(
+				"    - run: ./mvnw --version\n",
+				"    - run: ./mvnw sonar:help\n"
+		);
+		assertSonarPluginMigration(
+				main,
+				SONAR_WORKFLOW,
+				main,
+				SONAR_WORKFLOW_WITHOUT_PREFIXES
+		);
+	}
+
+	@Test
+	void linuxBuildSavingAnotherCacheGetsNoSonarPlugin() throws Exception {
+		String main = MAVEN_MAIN_WORKFLOW.replace("}}-maven-", "}}-m2-");
+		assertSonarPluginMigration(
+				main,
+				SONAR_WORKFLOW,
+				main,
+				SONAR_WORKFLOW_WITHOUT_PREFIXES
+		);
+	}
+
+	@Test
+	void linuxBuildCachesNoSonarPluginWithoutSonar() throws Exception {
+		String other = SONAR_WORKFLOW.replace("sonar:sonar", "site");
+		assertSonarPluginMigration(
+				MAVEN_MAIN_WORKFLOW,
+				other,
+				MAVEN_MAIN_WORKFLOW,
+				other
+		);
+	}
+
+	private void assertSonarPluginMigration(
+			String main,
+			String sonar,
+			String expectedMain,
+			String expectedSonar
+	) throws Exception {
+		writeMavenWrapper();
+		Path mainPath = extension.root().resolve(".github/workflows/main.yaml");
+		Path sonarPath = extension.root()
+				.resolve(".github/workflows/sonarcloud.yaml");
+		FilesSilent.writeString(mainPath, main);
+		FilesSilent.writeString(sonarPath, sonar);
+
+		for (int run = 0; run < 2; run++) {
+			new GitHubActionChore().doit(extension.choreContext());
+
+			assertThat(mainPath).content().isEqualTo(expectedMain);
+			assertThat(sonarPath).content().isEqualTo(expectedSonar);
+		}
+	}
+
+	@Test
+	void platformJobsCacheTheSonarPluginOnlyOnLinux() throws Exception {
+		writeToolVersions(GRAAL_TOOL_VERSIONS);
+		writeMavenWrapper();
+		Path workflow = extension.root().resolve(".github/workflows/main.yaml");
+		FilesSilent.writeString(workflow, GRAAL_MAIN_WORKFLOW + """
+				  macos:
+				    runs-on: macos-latest
+				    steps:
+				    - run: ./mvnw verify
+				""");
+		FilesSilent.writeString(
+				extension.root().resolve(".github/workflows/sonarcloud.yaml"),
+				SONAR_WORKFLOW
+		);
+
+		new GitHubActionChore().doit(extension.choreContext());
+
+		String once = FilesSilent.readString(workflow);
+		assertThat(once).containsOnlyOnce(SONAR_PLUGIN_STEP)
+				.containsOnlyOnce("- id: maven-cache\n");
+		assertThat(jobWithoutVersions(workflow, WorkflowJobs.LINUX))
+				.contains("sonar:help");
+
+		// A pin Renovate bumped survives only if no job is replaced.
+		String bumped = once
+				.replaceAll("actions/cache@.*", "actions/cache@def # v99.0.0");
+		String withoutPlugin = bumped.replace(SONAR_PLUGIN_STEP, "")
+				.replace("- id: maven-cache\n      uses:", "- uses:");
+		for (String input : List.of(bumped, withoutPlugin)) {
+			FilesSilent.writeString(workflow, input);
+			new GitHubActionChore().doit(extension.choreContext());
+
+			assertThat(workflow).content().isEqualTo(bumped);
+		}
+	}
+
+	@Test
+	void platformJobsCacheNoSonarPluginWithoutSonar() throws Exception {
+		writeToolVersions(GRAAL_TOOL_VERSIONS);
+		writeMavenWrapper();
+		Path workflow = extension.root().resolve(".github/workflows/main.yaml");
+		FilesSilent.writeString(workflow, GRAAL_MAIN_WORKFLOW);
+
+		new GitHubActionChore().doit(extension.choreContext());
+
+		assertThat(workflow).content()
+				.contains("actions/cache@")
+				.doesNotContain("sonar", "maven-cache");
+	}
+
+	private void writeMavenWrapper() {
+		FilesSilent
+				.writeString(extension.root().resolve("mvnw"), "#!/bin/sh\n");
+		FilesSilent.touch(extension.root().resolve("pom.xml"));
 	}
 
 	private void runChoresWithXmlPreamble() {

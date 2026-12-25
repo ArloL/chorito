@@ -133,13 +133,18 @@ jobs:
       with:
         cache: false
         version: ${{ env.MISE_VERSION }}
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - id: maven-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: ${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('**/pom.xml') }}
         path: ~/.m2/repository
         restore-keys: ${{ runner.os }}-${{ runner.arch }}-maven-
     - name: Setup Maven wrapper
       uses: ArloL/setup-maven-wrapper@e5e7ee5b76f2cc4e066fc9290d0d62136a3432a7 # v2612.0.112
+    # Only this build saves the cache SonarCloud restores
+    - name: Add Sonar plugin to the Maven cache
+      if: steps.maven-cache.outputs.cache-hit != 'true'
+      run: ./mvnw --batch-mode sonar:help
     - name: Build with Maven
       env:
         # NativeExecutableIT asks the GitHub API; runners share the anonymous limit
