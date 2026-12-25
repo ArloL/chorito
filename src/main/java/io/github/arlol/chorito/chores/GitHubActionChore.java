@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -352,6 +353,16 @@ public class GitHubActionChore implements Chore {
 	}
 
 	private static boolean runsSonar(ChoreContext context) {
+		return anyJob(
+				context,
+				(workflow, job) -> workflow.runs(job, SONAR_GOAL)
+		);
+	}
+
+	private static boolean anyJob(
+			ChoreContext context,
+			BiPredicate<GitHubActionsWorkflowFile, String> condition
+	) {
 		return DirectoryStreams.githubWorkflows(context)
 				.map(
 						path -> new GitHubActionsWorkflowFile(
@@ -361,7 +372,7 @@ public class GitHubActionChore implements Chore {
 				.anyMatch(
 						workflow -> workflow.jobNames()
 								.stream()
-								.anyMatch(job -> workflow.runs(job, SONAR_GOAL))
+								.anyMatch(job -> condition.test(workflow, job))
 				);
 	}
 
@@ -1074,21 +1085,25 @@ public class GitHubActionChore implements Chore {
 	 * miss, so otherwise the first job to finish after a {@code pom.xml} change
 	 * -- usually one that never ran Maven -- freezes it. Deploy publishes with
 	 * {@code packages: write} and restores nothing another job could have
-	 * poisoned.
+	 * poisoned. Without such a build, CodeQL leaves saving to the Sonar job.
 	 */
 	void saveMavenCacheOnlyInBuilds(ChoreContext context) {
 		Optional<Path> mainWorkflow = mainWorkflow(context);
 		boolean linuxSaves = linuxBuildSavesMavenCache(context);
+		boolean savesForCodeQl = savesMavenCacheForCodeQl(context);
 		DirectoryStreams.githubWorkflows(context).forEach(path -> {
 			var workflow = new GitHubActionsWorkflowFile(
 					FilesSilent.readString(path)
 			);
 			String before = workflow.asString();
 			boolean main = mainWorkflow.equals(Optional.of(path));
+			boolean otherSaves = path.endsWith("codeql-analysis.yaml")
+					? savesForCodeQl
+					: linuxSaves;
 			for (String job : workflow.jobNames()) {
 				if (WorkflowJobs.DEPLOY.equals(job)) {
 					workflow.removeMavenCache(job);
-				} else if (linuxSaves
+				} else if (otherSaves
 						&& (!main || !WorkflowJobs.PLATFORMS.contains(job))) {
 					workflow.restoreMavenCacheOnly(job);
 				}
@@ -1104,7 +1119,7 @@ public class GitHubActionChore implements Chore {
 	 * cache: the jobs outside the builds run on {@code ubuntu-latest} and
 	 * restore its key, so without it they have to save it themselves.
 	 */
-	static boolean linuxBuildSavesMavenCache(ChoreContext context) {
+	private static boolean linuxBuildSavesMavenCache(ChoreContext context) {
 		return mainWorkflow(context)
 				.map(
 						path -> new GitHubActionsWorkflowFile(
@@ -1113,6 +1128,19 @@ public class GitHubActionChore implements Chore {
 				)
 				.filter(main -> main.savesMavenCache(WorkflowJobs.LINUX))
 				.isPresent();
+	}
+
+	/**
+	 * Whether the linux build or else a Sonar job saves the shared Maven cache.
+	 * Sonar's {@code verify} resolves all that CodeQL's {@code package} needs,
+	 * but not the other way round.
+	 */
+	static boolean savesMavenCacheForCodeQl(ChoreContext context) {
+		return linuxBuildSavesMavenCache(context) || anyJob(
+				context,
+				(workflow, job) -> workflow.runs(job, SONAR_GOAL)
+						&& workflow.savesMavenCache(job)
+		);
 	}
 
 	/**

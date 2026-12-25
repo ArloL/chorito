@@ -486,6 +486,151 @@ public class CodeQlAnalysisChoreTest {
 		).content().isEqualTo(written);
 	}
 
+	private static final String SONAR_WORKFLOW = """
+			name: SonarCloud
+
+			permissions: {}
+
+			jobs:
+			  analyze:
+			    # Dependency bumps don't need an analysis
+			    if: github.event_name != 'pull_request'
+			    runs-on: ubuntu-latest
+			    timeout-minutes: 30
+			    steps:
+			    # shared
+			    - uses: actions/cache@abc # v6.1.0
+			      with:
+			        key: ${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('**/pom.xml') }}
+			        path: ~/.m2/repository
+			        restore-keys: ${{ runner.os }}-${{ runner.arch }}-maven-
+			    - uses: actions/cache@abc # v6.1.0
+			      with:
+			        key: ${{ runner.os }}-sonar
+			        path: ~/.sonar/cache
+			    - name: Setup Maven wrapper
+			      uses: ArloL/setup-maven-wrapper@abc # v1
+			    - run: |
+			        # Wait for the quality gate
+			        ./mvnw \\
+			          --batch-mode \\
+			          -Daether.remoteRepositoryFilter.prefixes=false \\
+			          verify \\
+			          sonar:sonar
+			""";
+
+	@Test
+	public void testRestoresTheCacheTheSonarJobSaves() throws Exception {
+		assertCodeQlBesideSonar(SONAR_WORKFLOW, SONAR_WORKFLOW, true);
+	}
+
+	@Test
+	public void testRestoresTheCacheASetupJavaSonarJobWillSave()
+			throws Exception {
+		writeWrappedProject();
+		String saving = codeQlWorkflowAfterChore();
+		int cache = SONAR_WORKFLOW.indexOf("    # shared");
+		int next = SONAR_WORKFLOW.indexOf("    - uses:", cache + 40);
+		workflow("sonarcloud.yaml", SONAR_WORKFLOW.substring(0, cache) + """
+				    - uses: actions/setup-java@abc # v5.0.0
+				      with:
+				        cache: maven
+				        distribution: temurin
+				        java-version: 25
+				""" + SONAR_WORKFLOW.substring(next));
+
+		for (int run = 0; run < 2; run++) {
+			assertThat(codeQlWorkflowAfterBothChores())
+					.isEqualTo(restoring(saving));
+		}
+	}
+
+	@Test
+	public void testSavesTheCacheWithoutSonar() throws Exception {
+		String other = SONAR_WORKFLOW.replace("sonar:sonar", "site");
+		assertCodeQlBesideSonar(other, other, false);
+	}
+
+	@Test
+	public void testSavesTheCacheTheSonarJobOnlyRestores() throws Exception {
+		String restoring = restoring(SONAR_WORKFLOW);
+		assertCodeQlBesideSonar(restoring, restoring, false);
+	}
+
+	@Test
+	public void testSavesTheCacheWhenSonarSavesAnother() throws Exception {
+		String other = SONAR_WORKFLOW.replace("}}-maven-", "}}-m2-");
+		assertCodeQlBesideSonar(other, other, false);
+	}
+
+	@Test
+	public void testSonarOnlyRestoresTheCacheTheLinuxBuildSaves()
+			throws Exception {
+		workflow(
+				"main.yaml",
+				"""
+						permissions: {}
+
+						jobs:
+						  linux:
+						    runs-on: ubuntu-latest
+						    timeout-minutes: 5
+						    steps:
+						    - uses: actions/cache@abc # v6.1.0
+						      with:
+						        key: ${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('**/pom.xml') }}
+						        path: ~/.m2/repository
+						"""
+		);
+		assertCodeQlBesideSonar(
+				SONAR_WORKFLOW,
+				restoring(SONAR_WORKFLOW),
+				true
+		);
+	}
+
+	private void assertCodeQlBesideSonar(
+			String sonar,
+			String expectedSonar,
+			boolean restores
+	) throws Exception {
+		writeWrappedProject();
+		String before = codeQlWorkflowAfterChore();
+		Path sonarPath = workflow("sonarcloud.yaml", sonar);
+
+		for (int run = 0; run < 2; run++) {
+			assertThat(codeQlWorkflowAfterBothChores())
+					.isEqualTo(restores ? restoring(before) : before);
+			assertThat(sonarPath).content().isEqualTo(expectedSonar);
+		}
+	}
+
+	/** Leaves the cache of the Sonar analyzers alone. */
+	private static String restoring(String workflow) {
+		return workflow
+				.replaceFirst("actions/cache@", "actions/cache/restore@");
+	}
+
+	private String codeQlWorkflowAfterBothChores() {
+		codeQlWorkflowAfterChore();
+		new GitHubActionChore().doit(publicContext());
+		return FilesSilent.readString(
+				extension.root()
+						.resolve(".github/workflows/codeql-analysis.yaml")
+		);
+	}
+
+	private Path workflow(String name, String content) {
+		Path path = extension.root().resolve(".github/workflows/" + name);
+		FilesSilent.writeString(path, content);
+		return path;
+	}
+
+	private void writeWrappedProject() {
+		FilesSilent.touch(extension.root().resolve("pom.xml"));
+		FilesSilent.touch(extension.root().resolve("mvnw"));
+	}
+
 	private void writeWrappedGraalProject() {
 		FilesSilent.touch(extension.root().resolve("pom.xml"));
 		FilesSilent.touch(extension.root().resolve("mvnw"));
