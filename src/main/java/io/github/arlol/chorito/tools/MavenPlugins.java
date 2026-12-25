@@ -43,6 +43,10 @@ public abstract class MavenPlugins {
 			"org.apache.maven.plugins",
 			"maven-source-plugin"
 	);
+	public static final Id MAVEN_JAVADOC = new Id(
+			"org.apache.maven.plugins",
+			"maven-javadoc-plugin"
+	);
 	public static final Id ENFORCER = new Id(
 			"org.apache.maven.plugins",
 			"maven-enforcer-plugin"

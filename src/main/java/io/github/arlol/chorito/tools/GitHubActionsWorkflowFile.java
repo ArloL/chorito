@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,6 +66,31 @@ public class GitHubActionsWorkflowFile {
 	private static final String MAVEN_REPOSITORY = "~/.m2/repository";
 	/** The key every Maven cache step chorito hands out uses. */
 	public static final String MAVEN_CACHE_KEY = "${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('**/pom.xml') }}";
+	/** The last line of a build that publishes nothing. */
+	public static final String VERIFY = "  verify\n";
+	/** What the linux build ends with instead when deploy publishes it. */
+	public static final String STAGE_PACKAGE = """
+			  -Dmaven.install.skip=true \\
+			  -DaltDeploymentRepository="staging::file://${PWD}/target/staging" \\
+			  deploy
+			""";
+	public static final String UPLOAD_STAGED_PACKAGE_STEP = "Upload the staged package";
+	private static final String UPLOAD_ARTIFACT_ACTION = "actions/upload-artifact";
+	private static final String DOWNLOAD_ARTIFACT_ACTION = "actions/download-artifact";
+	private static final String PUBLISH_STEP = "Publish to GitHub Packages Apache Maven";
+	private static final String CACHE_MODE = "cache-mode";
+	private static final String PUBLISH_ARG = "-DaltDeploymentRepository=\"github::https://maven.pkg.github.com/${GITHUB_REPOSITORY}\"";
+	/** What a deploy script passes to publish, not to build the package. */
+	private static final Set<String> PUBLISH_LINES = Set.of(
+			"set -o xtrace",
+			"./mvnw",
+			"--batch-mode",
+			"--settings .github/maven-settings.xml",
+			PUBLISH_ARG,
+			"deploy"
+	);
+	private static final Set<String> PUBLISH_ENV = Set
+			.of("GITHUB_TOKEN", JavaVersions.SKIP_NATIVE_IMAGE_ENV);
 	private static final Pattern USES_VERSION = Pattern
 			.compile("(?m)^([ \\t-]*uses:[^@\\n]*)@[^\\n]*");
 	private static final Pattern USES_PIN = Pattern.compile(
@@ -923,6 +949,152 @@ public class GitHubActionsWorkflowFile {
 								)
 						)
 						.isPresent();
+	}
+
+	/**
+	 * Has the {@code linux} job stage the package and the {@code deploy} job
+	 * only upload it, with the steps of {@code template}. Changes neither job
+	 * unless both have the shape chorito hands out and {@code linux} already
+	 * passes its build everything {@code deploy} does.
+	 */
+	public void publishStagedPackage(GitHubActionsWorkflowFile template) {
+		var build = onlyStepRunning(WorkflowJobs.LINUX, VERIFY);
+		var publish = onlyStepRunning(WorkflowJobs.DEPLOY, PUBLISH_ARG);
+		if (build.isEmpty() || publish.isEmpty()
+				|| !hasStepUsing(WorkflowJobs.LINUX, UPLOAD_ARTIFACT_ACTION)
+				|| !needs(WorkflowJobs.LINUX).contains(WorkflowJobs.VERSION)
+				|| !deploysStagedPackage(publish.orElseThrow())
+				|| !passesWhatDeployDoes(
+						build.orElseThrow(),
+						publish.orElseThrow()
+				)) {
+			return;
+		}
+		replaceInRun(WorkflowJobs.LINUX, VERIFY, STAGE_PACKAGE);
+		var upload = getStepUsing(WorkflowJobs.LINUX, UPLOAD_ARTIFACT_ACTION)
+				.orElseThrow();
+		replaceStep(
+				WorkflowJobs.LINUX,
+				upload,
+				upload,
+				template.getStepByName(
+						WorkflowJobs.LINUX,
+						UPLOAD_STAGED_PACKAGE_STEP
+				).orElseThrow()
+		);
+		replaceStep(
+				WorkflowJobs.DEPLOY,
+				publish.orElseThrow(),
+				template.getStepUsing(
+						WorkflowJobs.DEPLOY,
+						DOWNLOAD_ARTIFACT_ACTION
+				).orElseThrow(),
+				template.getStepByName(WorkflowJobs.DEPLOY, PUBLISH_STEP)
+						.orElseThrow()
+		);
+		var deploy = getJob(WorkflowJobs.DEPLOY).orElseThrow();
+		setKey(
+				deploy,
+				CACHE_MODE,
+				getKeyAsNode(template.getJob(WorkflowJobs.DEPLOY), CACHE_MODE)
+						.orElseThrow()
+		);
+		sortTuples(deploy, JOB_KEY_ORDER);
+	}
+
+	/**
+	 * Whether {@code deploy} can do without a build: it waits for the package,
+	 * runs only on the pushes {@code linux} uploads it for, and no other step
+	 * builds or reads {@code target}.
+	 */
+	private boolean deploysStagedPackage(Node publish) {
+		String condition = scalarValue(
+				getKeyAsNode(getJob(WorkflowJobs.DEPLOY), "if")
+		).orElse("");
+		return needs(WorkflowJobs.DEPLOY)
+				.containsAll(List.of(WorkflowJobs.VERSION, WorkflowJobs.LINUX))
+				&& condition.contains("github.event_name == 'push'")
+				&& !condition.contains("||")
+				&& steps(WorkflowJobs.DEPLOY).stream()
+						.filter(step -> step != publish)
+						.noneMatch(
+								step -> runsMaven(nodeAsMap(step))
+										|| Yamls.asString(Optional.of(step))
+												.contains("target")
+						);
+	}
+
+	private boolean passesWhatDeployDoes(Node build, Node publish) {
+		var deployLines = new HashSet<>(runLines(publish));
+		deployLines.removeAll(PUBLISH_LINES);
+		var deployEnv = buildEnv(WorkflowJobs.DEPLOY, publish);
+		deployEnv.keySet().removeAll(PUBLISH_ENV);
+		return runLines(build).containsAll(deployLines)
+				&& buildEnv(WorkflowJobs.LINUX, build).entrySet()
+						.containsAll(deployEnv.entrySet());
+	}
+
+	private static List<String> runLines(Node step) {
+		return scalarValue(getKeyAsNode(nodeAsMap(step), "run")).orElseThrow()
+				.lines()
+				.map(line -> line.replaceFirst("\\\\$", "").strip())
+				.toList();
+	}
+
+	private Map<String, String> buildEnv(String jobName, Node step) {
+		Map<String, String> values = new HashMap<>();
+		for (var env : List.of(
+				getKeyAsMap(getJob(jobName), ENV),
+				getKeyAsMap(nodeAsMap(step), ENV)
+		)) {
+			env.map(MappingNode::getValue)
+					.orElse(List.of())
+					.forEach(
+							tuple -> values.put(
+									keyName(tuple),
+									scalarValue(tuple.getValueNode()).orElse("")
+							)
+					);
+		}
+		return values;
+	}
+
+	/**
+	 * The only step of {@code jobName} whose script contains {@code text}, if
+	 * it has nothing but a name, an env and that script.
+	 */
+	private Optional<Node> onlyStepRunning(String jobName, String text) {
+		var running = steps(jobName).stream()
+				.filter(
+						step -> scalarValue(
+								getKeyAsNode(nodeAsMap(step), "run")
+						).filter(run -> run.contains(text)).isPresent()
+				)
+				.toList();
+		return running.size() == 1 && nodeAsMap(running.getFirst()).getValue()
+				.stream()
+				.allMatch(
+						tuple -> Set.of("name", ENV, "run")
+								.contains(keyName(tuple))
+				) ? Optional.of(running.getFirst()) : Optional.empty();
+	}
+
+	private List<String> needs(String jobName) {
+		var needs = getKeyAsNode(getJob(jobName), "needs");
+		return Yamls.nodeAsSequence(needs)
+				.map(SequenceNode::getValue)
+				.orElseGet(() -> needs.stream().toList())
+				.stream()
+				.flatMap(need -> scalarValue(need).stream())
+				.toList();
+	}
+
+	private void replaceStep(String jobName, Node step, Node... replacements) {
+		List<Node> steps = new ArrayList<>(steps(jobName));
+		int index = steps.indexOf(step);
+		steps.remove(index);
+		steps.addAll(index, List.of(replacements));
+		setKey(getJob(jobName).orElseThrow(), STEPS, newSequence(steps));
 	}
 
 	/** The step of {@code jobName} whose {@code name} is {@code stepName}. */

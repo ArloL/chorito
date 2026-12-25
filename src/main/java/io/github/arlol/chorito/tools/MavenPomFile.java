@@ -48,6 +48,27 @@ public class MavenPomFile {
 	}
 
 	/**
+	 * Whether the build makes exactly a main, a sources and a javadoc jar: one
+	 * module, packaged as a jar, running both plugins.
+	 */
+	public boolean buildsJarWithSourcesAndJavadoc() {
+		Element packaging = document.selectFirst("project > packaging");
+		return document.select("modules").isEmpty()
+				&& (packaging == null
+						|| packaging.ownText().trim().equals("jar"))
+				&& attachesJar(MavenPlugins.MAVEN_SOURCE)
+				&& attachesJar(MavenPlugins.MAVEN_JAVADOC);
+	}
+
+	private boolean attachesJar(Id plugin) {
+		return document
+				.select("project > build > plugins > " + selector(plugin))
+				.select("execution goal")
+				.stream()
+				.anyMatch(goal -> goal.ownText().trim().startsWith("jar"));
+	}
+
+	/**
 	 * The version {@code plugin} is declared at, empty when the plugin is
 	 * absent or inherits its version from a parent pom.
 	 */

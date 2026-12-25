@@ -60,6 +60,9 @@ public class ChoritoCommand {
 				new SpotbugsPluginChore(),
 				new ModernizerPluginChore(),
 				new MavenJavadocSourcesPluginChore(),
+				// After the chore above, which may add the jars it needs, and
+				// after GitHubActionChore, which replaces the linux job.
+				new StagedPackageChore(),
 				new EnforcerPluginChore(),
 				new LifecycleMappingChore(),
 				new VsCodeChore(),
