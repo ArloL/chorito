@@ -42,6 +42,7 @@ public class GitHubActionsWorkflowFile {
 
 	private static final String STEPS = "steps";
 	private static final String PERMISSIONS = "permissions";
+	private static final String TIMEOUT_MINUTES = "timeout-minutes";
 	private static final String MAIN_BRANCH = "main";
 	private static final String PUSH = "push";
 	private static final String PULL_REQUEST = "pull_request";
@@ -220,8 +221,37 @@ public class GitHubActionsWorkflowFile {
 		return getJob(name).isPresent();
 	}
 
-	public void setJob(String name, Optional<MappingNode> debugJob) {
-		getJob(name).ifPresent(copyValue(debugJob));
+	/**
+	 * Replaces the job, keeping a {@code timeout-minutes} it already has.
+	 */
+	public void setJob(String name, Optional<MappingNode> newJob) {
+		getJob(name).ifPresent(job -> {
+			var timeout = getKeyAsNode(job, TIMEOUT_MINUTES);
+			copyValue(newJob).accept(job);
+			timeout.ifPresent(value -> setKey(job, TIMEOUT_MINUTES, value));
+		});
+	}
+
+	/**
+	 * Gives every job without a {@code timeout-minutes} the one of the job of
+	 * the same name in {@code template}, and answers whether it added any. A
+	 * job calling a reusable workflow gets none: GitHub rejects it there.
+	 */
+	public boolean addMissingTimeoutsFrom(GitHubActionsWorkflowFile template) {
+		boolean added = false;
+		for (String name : jobNames()) {
+			var job = getJob(name);
+			var timeout = getKeyAsNode(template.getJob(name), TIMEOUT_MINUTES);
+			if (job.isEmpty() || timeout.isEmpty()
+					|| getKeyAsNode(job, "uses").isPresent()
+					|| getKeyAsNode(job, TIMEOUT_MINUTES).isPresent()) {
+				continue;
+			}
+			setKey(job.orElseThrow(), TIMEOUT_MINUTES, timeout.orElseThrow());
+			sortJobKeys(job.orElseThrow());
+			added = true;
+		}
+		return added;
 	}
 
 	public void removeJob(String name) {
@@ -1373,7 +1403,7 @@ public class GitHubActionsWorkflowFile {
 			case "strategy" -> 30;
 			case "runs-on" -> 50;
 			case "environment" -> 60;
-			case "timeout-minutes" -> 70;
+			case TIMEOUT_MINUTES -> 70;
 			case PERMISSIONS -> 80;
 			case "outputs" -> 90;
 			case STEPS -> 2000;
