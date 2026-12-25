@@ -96,7 +96,7 @@ public class CodeQlAnalysisChore implements Chore {
 			template.removeStepCondition(WorkflowJobs.ANALYZE, "Autobuild");
 		}
 
-		if (!GitHubActionChore.linuxBuildSavesMavenCache(context)) {
+		if (!GitHubActionChore.savesMavenCacheForCodeQl(context)) {
 			template.saveMavenCache(WorkflowJobs.ANALYZE);
 		}
 
