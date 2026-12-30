@@ -2,6 +2,7 @@ package io.github.arlol.chorito.tools;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -877,6 +878,89 @@ public class GitHubActionsWorkflowFileTest {
 		assertThat(template.asString()).contains("MISE_VERSION: 2026.12.8")
 				.doesNotContain("2026.12.7")
 				.contains("ZIZMOR_VERSION: 1.33.1");
+	}
+
+	@Test
+	public void keepsTheLineBreaksOfFoldedBlocks() {
+		assertRoundTrips("""
+				jobs:
+				  test:
+				    services:
+				      mysql:
+				        image: mysql
+				        options: >-
+				          --health-cmd "mysqladmin ping --password=test"
+				          --health-interval 5s
+				          --health-retries 20
+				        env:
+				          A: b
+				    steps:
+				    - run: >
+				        first paragraph
+				        continued
+
+				        second paragraph
+				          more indented
+				          again
+				        third  paragraph
+				        continued
+				    - run: >+
+				        kept
+				        breaks
+
+				    - run: echo
+				""");
+	}
+
+	@Test
+	public void keepsTheLineBreaksOfFoldedBlocksWithIndicatorsAndAnchors() {
+		assertRoundTrips("""
+				a: &anchor >-
+				  one
+				  two
+				b: *anchor
+				c: >2-
+				    indented
+				  one
+				  two
+				""");
+	}
+
+	@Test
+	public void reindentsFoldedBlocks() {
+		assertThat(new GitHubActionsWorkflowFile("""
+				a:
+				    b: >- # why
+				        one
+				        two
+				""").asString()).contains("    one\n    two\n");
+	}
+
+	@Test
+	public void keepsTheDataOfFoldedBlocksWithTabsAndTrailingSpaces() {
+		for (String body : List.of(
+				"  one\ttab\n  two\n",
+				"  one \n  two\n",
+				"  one\n  two \n",
+				"  one \n\n  two\n  three\n",
+				"  one\n  \ttwo\n  three\n"
+		)) {
+			String content = "a: >\n" + body;
+			String emitted = new GitHubActionsWorkflowFile(content).asString();
+			assertThat(valueOfA(emitted)).as(emitted)
+					.isEqualTo(valueOfA(content));
+		}
+	}
+
+	private static String valueOfA(String content) {
+		return Yamls.scalarValue(
+				Yamls.getKeyAsNode(Yamls.nodeAsMap(Yamls.load(content)), "a")
+		).orElseThrow();
+	}
+
+	private static void assertRoundTrips(String content) {
+		assertThat(new GitHubActionsWorkflowFile(content).asString())
+				.isEqualTo(content);
 	}
 
 }

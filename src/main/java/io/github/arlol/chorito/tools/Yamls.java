@@ -1,7 +1,9 @@
 package io.github.arlol.chorito.tools;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
@@ -189,7 +191,10 @@ public abstract class Yamls {
 						new StreamReader(loadSettings, content)
 				)
 		).getSingleNode();
-		root.ifPresent(node -> placeComments(node, content));
+		root.ifPresent(node -> {
+			placeComments(node, content);
+			FoldedBlocks.remember(node, content);
+		});
 		return root;
 	}
 
@@ -406,7 +411,7 @@ public abstract class Yamls {
 		if (root.isEmpty()) {
 			return "";
 		}
-		var keeper = new LiteralBlockKeeper();
+		var keeper = new BlockScalarKeeper(root.orElseThrow());
 		String string = emit(root.orElseThrow(), Optional.of(keeper));
 		boolean kept = !keeper.clashes;
 		if (!kept) {
@@ -414,7 +419,7 @@ public abstract class Yamls {
 		}
 		string = string.replaceAll("\n\s+\n", "\n\n");
 		if (kept) {
-			string = LiteralBlockKeeper.restore(string);
+			string = BlockScalarKeeper.restore(string);
 		}
 		if (string.endsWith("\n")) {
 			return string;
@@ -422,7 +427,7 @@ public abstract class Yamls {
 		return string + "\n";
 	}
 
-	private static String emit(Node root, Optional<LiteralBlockKeeper> keeper) {
+	private static String emit(Node root, Optional<BlockScalarKeeper> keeper) {
 		DumpSettings dumpSettings = DumpSettings.builder()
 				.setDumpComments(true)
 				.setSplitLines(false)
@@ -440,7 +445,8 @@ public abstract class Yamls {
 	}
 
 	/**
-	 * Keeps a scalar that was read as a literal block written as one.
+	 * Keeps a scalar that was read as a literal block written as one, and the
+	 * lines of a folded block broken where they were.
 	 * <p>
 	 * The emitter refuses the literal style for a scalar holding a tab or a
 	 * space before a line break, and falls back to a double-quoted one-liner:
@@ -454,14 +460,19 @@ public abstract class Yamls {
 	 * reason to contain. Should one anyway, the document is emitted again
 	 * without them rather than risk turning its characters into tabs.
 	 */
-	private static final class LiteralBlockKeeper {
+	private static final class BlockScalarKeeper {
 
 		private static final char TAB = '\uE009';
 		private static final char SPACE = '\uE020';
 		private static final Pattern SPACE_BEFORE_BREAK = Pattern
 				.compile(" (?= *(?:\n|\\z))");
 
+		private final Map<String, String> foldedBlocks;
 		private boolean clashes;
+
+		BlockScalarKeeper(Node root) {
+			foldedBlocks = FoldedBlocks.byValueInstance(root);
+		}
 
 		Emitable around(Emitable emitter) {
 			return event -> emitter.emit(keep(event));
@@ -475,12 +486,27 @@ public abstract class Yamls {
 				return event;
 			}
 			notice(scalar.getValue());
-			if (scalar.getScalarStyle() != ScalarStyle.LITERAL) {
-				return event;
+			if (scalar.getScalarStyle() == ScalarStyle.LITERAL) {
+				return withValue(
+						scalar,
+						SPACE_BEFORE_BREAK
+								.matcher(scalar.getValue().replace('\t', TAB))
+								.replaceAll(String.valueOf(SPACE))
+				);
 			}
-			String value = SPACE_BEFORE_BREAK
-					.matcher(scalar.getValue().replace('\t', TAB))
-					.replaceAll(String.valueOf(SPACE));
+			if (scalar.getScalarStyle() == ScalarStyle.FOLDED) {
+				return withValue(
+						scalar,
+						foldedBlocks.getOrDefault(
+								scalar.getValue(),
+								scalar.getValue()
+						)
+				);
+			}
+			return event;
+		}
+
+		private static ScalarEvent withValue(ScalarEvent scalar, String value) {
 			return new ScalarEvent(
 					scalar.getAnchor(),
 					scalar.getTag(),
@@ -493,13 +519,111 @@ public abstract class Yamls {
 		}
 
 		private void notice(String value) {
-			if (value.indexOf(TAB) >= 0 || value.indexOf(SPACE) >= 0) {
+			if (value.indexOf(TAB) >= 0 || value.indexOf(SPACE) >= 0
+					|| value.indexOf(FoldedBlocks.FOLD) >= 0) {
 				clashes = true;
 			}
 		}
 
 		static String restore(String emitted) {
-			return emitted.replace(TAB, '\t').replace(SPACE, ' ');
+			return FoldedBlocks.restore(emitted)
+					.replace(TAB, '\t')
+					.replace(SPACE, ' ');
+		}
+
+	}
+
+	/**
+	 * Remembers where the lines of a folded block were broken. The parser turns
+	 * those breaks into spaces, so the value alone cannot tell them from the
+	 * spaces between words.
+	 */
+	private static final class FoldedBlocks {
+
+		static final char FOLD = '\uE00A';
+
+		private static final String PROPERTY = "chorito.folds";
+		private static final Pattern FOLDED_LINE = Pattern
+				.compile("(?m)^( *)(.*" + FOLD + ".*)$");
+
+		static void remember(Node root, String content) {
+			String[] lines = content.split("\r?\n", -1);
+			for (Node node : inDocumentOrder(root, new ArrayList<>())) {
+				if (node instanceof ScalarNode scalar
+						&& scalar.getScalarStyle() == ScalarStyle.FOLDED) {
+					markFolds(scalar, lines).ifPresent(
+							value -> scalar.setProperty(PROPERTY, value)
+					);
+				}
+			}
+		}
+
+		/**
+		 * Keyed by the identity of the value: it is all of the node that the
+		 * serializer hands on to the event.
+		 */
+		static Map<String, String> byValueInstance(Node root) {
+			Map<String, String> values = new IdentityHashMap<>();
+			for (Node node : inDocumentOrder(root, new ArrayList<>())) {
+				if (node instanceof ScalarNode scalar && scalar
+						.getProperty(PROPERTY) instanceof String marked) {
+					values.put(scalar.getValue(), marked);
+				}
+			}
+			return values;
+		}
+
+		/**
+		 * The value with a stand-in for every space that was a line break, or
+		 * nothing if it does not line up with the source or the emitter would
+		 * refuse the folded style for it.
+		 */
+		private static Optional<String> markFolds(
+				ScalarNode scalar,
+				String[] lines
+		) {
+			String value = scalar.getValue();
+			if (value.indexOf('\t') >= 0 || value.contains(" \n")
+					|| value.endsWith(" ") || scalar.getStartMark().isEmpty()) {
+				return Optional.empty();
+			}
+			var marked = new StringBuilder(value);
+			int end = value.stripTrailing().length();
+			int position = 0;
+			int line = scalar.getStartMark().orElseThrow().getLine() + 1;
+			for (; position < end; line++) {
+				if (line >= lines.length) {
+					return Optional.empty();
+				}
+				String text = lines[line].stripLeading();
+				if (text.isEmpty()) {
+					continue;
+				}
+				if (position > 0 && value.charAt(position) == ' ') {
+					marked.setCharAt(position, FOLD);
+				}
+				while (Character.isWhitespace(value.charAt(position))) {
+					position++;
+				}
+				if (!value.startsWith(text, position)) {
+					return Optional.empty();
+				}
+				position += text.length();
+			}
+			return Optional.of(marked.toString());
+		}
+
+		static String restore(String emitted) {
+			return FOLDED_LINE.matcher(emitted)
+					.replaceAll(
+							line -> Matcher.quoteReplacement(
+									line.group()
+											.replace(
+													String.valueOf(FOLD),
+													"\n" + line.group(1)
+											)
+							)
+					);
 		}
 
 	}
