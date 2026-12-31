@@ -90,7 +90,7 @@ public class GitChoreContext {
 				@Nullable
 				WorkingTreeIterator file = treeWalk
 						.getTree(1, WorkingTreeIterator.class);
-				if (c != null && file != null && file.isEntryIgnored()) {
+				if (c == null && file != null && file.isEntryIgnored()) {
 					continue;
 				}
 				Path path = root.resolve(treeWalk.getPathString());
