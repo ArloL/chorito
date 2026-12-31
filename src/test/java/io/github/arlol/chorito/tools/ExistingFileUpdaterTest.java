@@ -40,7 +40,26 @@ public class ExistingFileUpdaterTest {
 	public void testWithNoMarker() {
 		FilesSilent.writeString(target(), "custom content\n");
 		ExistingFileUpdater.update(target(), CONTENT);
-		assertThat(target()).content().isEqualTo(DEFAULT);
+		assertThat(target()).content().isEqualTo(DEFAULT + "custom content\n");
+	}
+
+	@Test
+	public void testWithNoMarkerDropsLinesAlreadyManaged() {
+		FilesSilent.write(
+				target(),
+				List.of("managed   content", "", "custom content", ""),
+				"\n"
+		);
+		ExistingFileUpdater.update(target(), CONTENT);
+		assertThat(target()).content().isEqualTo(DEFAULT + "custom content\n");
+	}
+
+	@Test
+	public void testStabilityWithNoMarker() {
+		FilesSilent.writeString(target(), "custom content\n");
+		ExistingFileUpdater.update(target(), CONTENT);
+		ExistingFileUpdater.update(target(), CONTENT);
+		assertThat(target()).content().isEqualTo(DEFAULT + "custom content\n");
 	}
 
 	@Test
