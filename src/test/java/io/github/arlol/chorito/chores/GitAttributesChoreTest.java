@@ -61,7 +61,11 @@ public class GitAttributesChoreTest {
 		);
 		doit();
 		assertThat(FilesSilent.exists(gitattributes)).isTrue();
-		assertThat(gitattributes).content().isEqualTo(DEFAULT_GITATTRIBUTES);
+		assertThat(gitattributes).content()
+				.isEqualTo(
+						DEFAULT_GITATTRIBUTES
+								+ "# Declare files that will always have LF line endings on checkout.\n"
+				);
 	}
 
 	@Test

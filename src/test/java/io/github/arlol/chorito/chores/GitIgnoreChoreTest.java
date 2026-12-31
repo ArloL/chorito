@@ -227,7 +227,7 @@ public class GitIgnoreChoreTest {
 
 		doit();
 
-		assertThat(gitignore).content().isEqualTo(DEFAULT_POM_XML);
+		assertThat(gitignore).content().isEqualTo(DEFAULT_POM_XML + "lol\n");
 	}
 
 	@Test

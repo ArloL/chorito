@@ -2,6 +2,8 @@ package io.github.arlol.chorito.tools;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 public abstract class ExistingFileUpdater {
 
@@ -12,6 +14,11 @@ public abstract class ExistingFileUpdater {
 	);
 
 	private static final String SUFFIX = "# Add custom entries after this line to be preserved during automated updates";
+
+	/**
+	 * Entries chorito used to rely on that would now hide files it manages.
+	 */
+	private static final Set<String> OBSOLETE_ENTRIES = Set.of(".settings");
 
 	private ExistingFileUpdater() {
 	}
@@ -34,12 +41,32 @@ public abstract class ExistingFileUpdater {
 			endOfChorito = current.indexOf(SUFFIX);
 		}
 		if (endOfChorito == -1) {
-			FilesSilent.writeString(target, content + "\n");
+			String custom = customEntries(current, content);
+			FilesSilent.writeString(
+					target,
+					content + "\n" + (custom.isEmpty() ? "" : custom + "\n")
+			);
 			return;
 		}
 		current = current.subList(endOfChorito + 1, current.size());
 		current.add(0, content);
 		FilesSilent.write(target, current, "\n");
+	}
+
+	private static String customEntries(List<String> current, String content) {
+		Set<String> managed = content.lines()
+				.map(ExistingFileUpdater::normalize)
+				.filter(line -> !line.isEmpty())
+				.collect(Collectors.toSet());
+		return current.stream()
+				.filter(line -> !managed.contains(normalize(line)))
+				.filter(line -> !OBSOLETE_ENTRIES.contains(normalize(line)))
+				.collect(Collectors.joining("\n"))
+				.strip();
+	}
+
+	private static String normalize(String line) {
+		return line.strip().replaceAll("\\s+", " ");
 	}
 
 }
