@@ -37,13 +37,26 @@ public class MavenWrapperChore implements Chore {
 	 * {@code distributionUrl}. It is left out here because only a download can
 	 * say what it is; see {@link #isCurrent(String)}.
 	 */
-	private static String DEFAULT_PROPERTIES = """
-			wrapperVersion=3.3.4
+	private static final String DEFAULT_PROPERTIES = """
+			wrapperVersion=${wrapper}
 			distributionType=bin
 			distributionUrl=https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/${maven}/apache-maven-${maven}-bin.zip
-			wrapperUrl=https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/maven-wrapper/3.3.4/maven-wrapper-3.3.4.jar
 			"""
 			.replace("${maven}", MavenVersions.MAVEN);
+
+	/** Only 3.3.4 writes this line; 3.4.0 dropped it. */
+	private static final String WRAPPER_URL_3_3_4 = """
+			wrapperUrl=https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/maven-wrapper/3.3.4/maven-wrapper-3.3.4.jar
+			""";
+
+	/** What a missing or too old wrapper is generated with. */
+	private static final String WRAPPER = "3.4.0";
+
+	/**
+	 * A floor: Dependabot bumps the wrapper's scripts and jar, and going back
+	 * needs a JDK the chores runner lacks.
+	 */
+	private static final String OLDEST_WRAPPER = "3.3.4";
 
 	private static final Pattern DISTRIBUTION_SHA256_SUM = Pattern
 			.compile("(?m)^distributionSha256Sum=[^\n]*\n");
@@ -52,7 +65,7 @@ public class MavenWrapperChore implements Chore {
 			.compile("/apache-maven/([^/\n]+)/apache-maven-\\1-bin\\.zip");
 
 	private static final Pattern WRAPPER_VERSION = Pattern
-			.compile("(?m)^wrapperVersion=3\\.3\\.4$");
+			.compile("(?m)^wrapperVersion=(.+)$");
 
 	@Override
 	public ChoreContext doit(ChoreContext context) {
@@ -81,10 +94,11 @@ public class MavenWrapperChore implements Chore {
 					if (isCurrent(properties)) {
 						return;
 					}
-					if (WRAPPER_VERSION.matcher(properties).find()) {
+					String wrapperVersion = wrapperVersion(properties);
+					if (isAtLeast(wrapperVersion, OLDEST_WRAPPER)) {
 						FilesSilent.writeString(
 								wrapperProperties,
-								DEFAULT_PROPERTIES.replace(
+								defaultProperties(wrapperVersion).replace(
 										"-bin.zip\n",
 										"-bin.zip\ndistributionSha256Sum="
 												+ distributionSha256(context)
@@ -96,6 +110,18 @@ public class MavenWrapperChore implements Chore {
 					}
 				});
 		return context;
+	}
+
+	private static String wrapperVersion(String properties) {
+		Matcher version = WRAPPER_VERSION.matcher(properties);
+		return version.find() ? version.group(1) : "";
+	}
+
+	private static String defaultProperties(String wrapperVersion) {
+		String properties = DEFAULT_PROPERTIES
+				.replace("${wrapper}", wrapperVersion);
+		return "3.3.4".equals(wrapperVersion) ? properties + WRAPPER_URL_3_3_4
+				: properties;
 	}
 
 	/**
@@ -111,7 +137,12 @@ public class MavenWrapperChore implements Chore {
 	private static boolean isCurrent(String properties) {
 		Matcher version = DISTRIBUTION_VERSION.matcher(properties);
 		if (!DISTRIBUTION_SHA256_SUM.matcher(properties).find()
-				|| !version.find() || !isAtLeastDeclared(version.group(1))) {
+				|| !version.find()
+				|| !isAtLeast(version.group(1), MavenVersions.MAVEN)) {
+			return false;
+		}
+		String wrapperVersion = wrapperVersion(properties);
+		if (!isAtLeast(wrapperVersion, OLDEST_WRAPPER)) {
 			return false;
 		}
 		String declared = properties.replace(
@@ -121,16 +152,16 @@ public class MavenWrapperChore implements Chore {
 		);
 		return DISTRIBUTION_SHA256_SUM.matcher(declared)
 				.replaceAll("")
-				.equals(DEFAULT_PROPERTIES);
+				.equals(defaultProperties(wrapperVersion));
 	}
 
 	/**
 	 * Numeric parts only: a pre-release such as {@code 4.0.0-rc-4} does not
-	 * parse and is replaced with the declared release.
+	 * parse and counts as older.
 	 */
-	private static boolean isAtLeastDeclared(String version) {
+	private static boolean isAtLeast(String version, String floor) {
 		String[] actual = version.split("\\.");
-		String[] declared = MavenVersions.MAVEN.split("\\.");
+		String[] declared = floor.split("\\.");
 		try {
 			for (int i = 0; i < Math.max(actual.length, declared.length); i++) {
 				int compared = Integer.compare(
@@ -149,9 +180,8 @@ public class MavenWrapperChore implements Chore {
 
 	/**
 	 * Runs Maven, which needs a JDK the chores runner lacks. Only for a wrapper
-	 * that is missing or on another wrapper version, since its scripts and jar
-	 * need replacing too; a wrapper already on 3.3.4 only has its properties
-	 * rewritten.
+	 * that is missing or older than {@link #OLDEST_WRAPPER}, since its scripts
+	 * and jar need replacing too; any other only has its properties rewritten.
 	 */
 	private static void generateWrapper(
 			ChoreContext context,
@@ -159,11 +189,11 @@ public class MavenWrapperChore implements Chore {
 			String maven
 	) {
 		String sha256 = distributionSha256(context);
-		LOG.info("Running {} wrapper:3.3.4:wrapper", maven);
+		LOG.info("Running {} wrapper:{}:wrapper", maven, WRAPPER);
 		context.newProcessBuilder(
 				maven,
 				"-N",
-				"wrapper:3.3.4:wrapper",
+				"wrapper:" + WRAPPER + ":wrapper",
 				"-Dmaven=" + MavenVersions.MAVEN,
 				"-Dtype=bin",
 				"-DdistributionSha256Sum=" + sha256
